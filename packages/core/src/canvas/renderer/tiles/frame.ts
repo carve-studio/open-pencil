@@ -1,4 +1,4 @@
-import type { TileSchedulerMetrics } from './scheduler'
+import { emptyTileSchedulerMetrics, type TileSchedulerMetrics } from './scheduler'
 
 export interface TiledSceneFrameResult {
   /** Every visible tile exists at the current level. */
@@ -17,4 +17,17 @@ export interface TiledSceneFrameResult {
   uncoveredAreaCount: number
   /** Those of the uncovered areas that lie over the page's content rather than empty canvas. */
   uncoveredContentAreaCount: number
+}
+
+/** The frame of a controller with no page to show: nothing drawn, and nothing pending. */
+export function emptyTiledSceneFrame(): TiledSceneFrameResult {
+  return {
+    covered: false,
+    pending: false,
+    backgroundPending: false,
+    metrics: emptyTileSchedulerMetrics(),
+    fallbackTileCount: 0,
+    uncoveredAreaCount: 1,
+    uncoveredContentAreaCount: 1
+  }
 }

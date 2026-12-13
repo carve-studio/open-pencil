@@ -66,38 +66,63 @@ function collectVisibleLabels<
   return result
 }
 
+/** How many pages keep their labels, to show one again without reading its layers. */
+const KEPT_PAGES = 4
+
+/** The labels of one page, as its layers were at `version`. */
+interface PageLabels {
+  sections: CachedSection[]
+  components: CachedComponent[]
+  frames: CachedFrame[]
+  componentSets: CachedFrame[]
+  version: number
+  positionPreviewVersion: number
+}
+
 export class LabelCache {
   private sections: CachedSection[] = []
   private components: CachedComponent[] = []
   private frames: CachedFrame[] = []
   private componentSets: CachedFrame[] = []
-  private cachedSceneVersion = -1
-  private cachedPositionPreviewVersion = -1
-  private cachedPageId: string | null = null
+  /** The pages read last, least recently shown first. */
+  private readonly pages = new Map<string | null, PageLabels>()
 
+  /**
+   * Reads `pageId`'s labels unless they were read at this `version`, which the caller advances
+   * when a layer changes and not when another page is shown.
+   */
   update(
     graph: SceneGraph,
     pageId: string | null,
-    sceneVersion: number,
+    version: number,
     positionPreviewVersion = graph.positionPreviewVersion
   ): void {
-    if (
-      sceneVersion === this.cachedSceneVersion &&
-      positionPreviewVersion === this.cachedPositionPreviewVersion &&
-      pageId === this.cachedPageId
-    ) {
-      return
+    let page = this.pages.get(pageId)
+    this.pages.delete(pageId)
+    if (page?.version !== version || page.positionPreviewVersion !== positionPreviewVersion) {
+      this.rebuild(graph, pageId)
+      page = {
+        sections: this.sections,
+        components: this.components,
+        frames: this.frames,
+        componentSets: this.componentSets,
+        version,
+        positionPreviewVersion
+      }
     }
-    this.rebuild(graph, pageId)
-    this.cachedSceneVersion = sceneVersion
-    this.cachedPositionPreviewVersion = positionPreviewVersion
-    this.cachedPageId = pageId
+    this.pages.set(pageId, page)
+    for (const oldest of this.pages.keys()) {
+      if (this.pages.size <= KEPT_PAGES) break
+      this.pages.delete(oldest)
+    }
+    this.sections = page.sections
+    this.components = page.components
+    this.frames = page.frames
+    this.componentSets = page.componentSets
   }
 
   invalidate(): void {
-    this.cachedSceneVersion = -1
-    this.cachedPositionPreviewVersion = -1
-    this.cachedPageId = null
+    this.pages.clear()
     this.sections = []
     this.components = []
     this.frames = []

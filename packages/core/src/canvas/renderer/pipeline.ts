@@ -342,7 +342,8 @@ function drawAboveScene(
   canvas.save()
   canvas.scale(r.dpr, r.dpr)
   clipToStage(r, canvas, graph)
-  r.labelCache.update(graph, r.pageId, sceneVersion, graph.positionPreviewVersion)
+  // Keyed by the layer changes the tiles hear of, so a page shown again keeps its labels.
+  r.labelCache.update(graph, r.pageId, r.tiledScene.changeCount, graph.positionPreviewVersion)
   r.statusLabels = []
   if (!overlays.playing) drawLabelPass(r, canvas, graph, selectedIds, overlays)
   canvas.restore()

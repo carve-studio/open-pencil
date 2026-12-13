@@ -15,7 +15,7 @@ import {
 } from './cache'
 import { TilePageContent } from './content'
 import { TileCostModel } from './cost'
-import type { TiledSceneFrameResult } from './frame'
+import { emptyTiledSceneFrame, type TiledSceneFrameResult } from './frame'
 import { exactTileLevel, type TileKey, tileLevel, type TileWorldBounds } from './geometry'
 import { type TilePlan, planTiles, type TilePlanOptions, standInLookup } from './planner'
 import { drawPresentation, resolveVisible, type VisiblePresentation } from './presentation'
@@ -29,7 +29,7 @@ import {
   tileJobResult,
   type TileRecordingProgress
 } from './render'
-import { emptyTileSchedulerMetrics, TileScheduler, type TileJob } from './scheduler'
+import { TileScheduler, type TileJob } from './scheduler'
 import { awaitsRedraw, type ReadyPageTiles } from './snapshot'
 import {
   addBackgroundStages,
@@ -72,6 +72,11 @@ export class TiledSceneController {
    * out; a test reads it to prove a gesture rebuilt none.
    */
   visibleTilesRendered = 0
+  /**
+   * Advances with every layer change the controller is told of, and with nothing else: a page
+   * switch or a repaint leaves it, so what was read from a page's layers holds until it moves.
+   */
+  changeCount = 0
   visibleTileProgress = 0
   private readonly nodesRecordedThisPass = new Set<string>()
   private readonly decodedPreviewKeys = new Set<string>()
@@ -131,6 +136,7 @@ export class TiledSceneController {
   }
 
   invalidateNode(nodeId: string, graph?: SceneGraph): void {
+    this.changeCount++
     this.content.invalidateNode(nodeId, graph)
   }
 
@@ -141,6 +147,7 @@ export class TiledSceneController {
    * Without a layer, as when a document loads or is replaced, everything is dropped.
    */
   invalidateStructure(nodeId?: string, parentId?: string | null): void {
+    this.changeCount++
     if (nodeId === undefined) {
       this.redrawFromScratch()
       return
@@ -202,7 +209,7 @@ export class TiledSceneController {
       maxY: (-renderer.panY + renderer.viewportHeight) / renderer.zoom
     }
     const index = this.content.index
-    if (!index || !renderer.pageId) return this.emptyResult()
+    if (!index || !renderer.pageId) return emptyTiledSceneFrame()
 
     // A zoom in motion changes the exact level every frame, and a tile rendered at it is obsolete
     // within a few frames, so while the level moves the frame renders the quantized step at or
@@ -584,17 +591,5 @@ export class TiledSceneController {
   /** Whether the cache holds a fresh tile for `key`. */
   isRendered(key: TileKey): boolean {
     return this.tileCache.getIfPresent(key)?.contentGeneration === this.content.generation
-  }
-
-  private emptyResult(): TiledSceneFrameResult {
-    return {
-      covered: false,
-      pending: false,
-      backgroundPending: false,
-      metrics: emptyTileSchedulerMetrics(),
-      fallbackTileCount: 0,
-      uncoveredAreaCount: 1,
-      uncoveredContentAreaCount: 1
-    }
   }
 }

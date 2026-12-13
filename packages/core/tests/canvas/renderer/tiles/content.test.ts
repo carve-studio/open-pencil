@@ -446,6 +446,24 @@ describe('pages shown before', () => {
     }
   })
 
+  test('count a layer change, and neither a frame nor another page shown', () => {
+    const { graph, first, second, red, renderer, controller } = twoPages()
+    try {
+      renderUntilSettled(controller, { renderer, graph })
+      renderer.pageId = second.id
+      renderUntilSettled(controller, { renderer, graph })
+      renderer.pageId = first.id
+      renderUntilSettled(controller, { renderer, graph })
+      expect(controller.changeCount).toBe(0)
+
+      controller.invalidateNode(red.id, graph)
+      controller.invalidateStructure(red.id, first.id)
+      expect(controller.changeCount).toBe(2)
+    } finally {
+      renderer.destroy()
+    }
+  })
+
   test('draw a change made while another page showed', () => {
     const { graph, first, second, red, surface, renderer, controller } = twoPages()
     try {

@@ -238,3 +238,61 @@ test('icons on the page go untitled, while frames beside them keep their names',
 
   expect(cache.getAllFrames().map(({ nodeId }) => nodeId)).toEqual([frame.id])
 })
+
+describe('a page shown again', () => {
+  /** Two pages with a section each, and how often each page's layers were read. */
+  function twoPages() {
+    const graph = new SceneGraph()
+    const first = graph.getPages()[0].id
+    const second = graph.addPage('Second').id
+    graph.createNode('SECTION', first, { name: 'First section', width: 200, height: 200 })
+    graph.createNode('SECTION', second, { name: 'Second section', width: 200, height: 200 })
+    const reads = new Map<string, number>()
+    const getNode = graph.getNode.bind(graph)
+    graph.getNode = (id) => {
+      reads.set(id, (reads.get(id) ?? 0) + 1)
+      return getNode(id)
+    }
+    const names = (cache: LabelCache) => cache.getAllSections().map(({ nodeId }) => nodeId)
+    return { graph, first, second, reads, names }
+  }
+
+  test('keeps its labels while no layer changed, without reading its layers', () => {
+    const { graph, first, second, reads, names } = twoPages()
+    const cache = new LabelCache()
+    cache.update(graph, first, 1)
+    const shown = names(cache)
+    cache.update(graph, second, 1)
+    expect(names(cache)).not.toEqual(shown)
+    const readsBefore = reads.get(first)
+
+    cache.update(graph, first, 1)
+
+    expect(names(cache)).toEqual(shown)
+    expect(reads.get(first)).toBe(readsBefore)
+  })
+
+  test('reads its layers again once one changed while another page was shown', () => {
+    const { graph, first, second, names } = twoPages()
+    const cache = new LabelCache()
+    cache.update(graph, first, 1)
+    cache.update(graph, second, 1)
+    const added = graph.createNode('SECTION', first, { name: 'Added', width: 50, height: 50 })
+
+    cache.update(graph, first, 2)
+
+    expect(names(cache)).toContain(added.id)
+  })
+
+  test('keeps only the pages shown last', () => {
+    const { graph, first, reads } = twoPages()
+    const cache = new LabelCache()
+    cache.update(graph, first, 1)
+    for (let page = 0; page < 4; page++) cache.update(graph, graph.addPage(`Page ${page}`).id, 1)
+    const readsBefore = reads.get(first)
+
+    cache.update(graph, first, 1)
+
+    expect(reads.get(first)).toBeGreaterThan(readsBefore ?? 0)
+  })
+})
