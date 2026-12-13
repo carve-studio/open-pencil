@@ -107,3 +107,51 @@ test('an editor disposed while it rests prepares no page', async () => {
 
   expect(editor.isPreparingAhead()).toBe(false)
 })
+
+for (const [activity, begin] of [
+  ['drags a layer', (state: { transforming: boolean }) => (state.transforming = true)],
+  ['types in a text', (state: { editingTextId: string | null }) => (state.editingTextId = 'text')]
+] as const) {
+  test(`no page is prepared ahead while the user ${activity}`, async () => {
+    const { editor, first, second, phasesOf } = twoPages(true)
+    try {
+      await phasesOf(first)
+      begin(editor.state)
+      await Bun.sleep(500)
+
+      expect(editor.isPreparingAhead()).toBe(true)
+      expect(await phasesOf(second)).toContain('layout')
+    } finally {
+      editor.dispose()
+    }
+  })
+}
+
+test('the rest before a page is prepared ahead starts again at every repaint', async () => {
+  const { editor, first, second, phasesOf } = twoPages(true)
+  try {
+    await phasesOf(first)
+    for (let repaint = 0; repaint < 5; repaint++) {
+      await Bun.sleep(100)
+      editor.requestRepaint()
+    }
+
+    expect(await phasesOf(second)).toContain('layout')
+  } finally {
+    editor.dispose()
+  }
+})
+
+test('no page is prepared ahead in a document that already holds many layers', async () => {
+  const { editor, first, second, phasesOf } = twoPages(true)
+  try {
+    Object.defineProperty(editor.graph.nodes, 'size', { get: () => 100_000 })
+    await phasesOf(first)
+    await Bun.sleep(400)
+
+    expect(editor.isPreparingAhead()).toBe(false)
+    expect(await phasesOf(second)).toContain('layout')
+  } finally {
+    editor.dispose()
+  }
+})

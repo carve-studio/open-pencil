@@ -55,6 +55,11 @@ function throwIfAborted(signal?: AbortSignal): void {
 const MAX_CONCURRENT_FONT_LOADS = 4
 /** How long the editor rests before it prepares the next page ahead. */
 const PREPARE_AHEAD_REST_MS = 300
+/**
+ * How many layers the document may hold in memory before no further page is prepared ahead. A
+ * page's size is known only once it is read, so the last page prepared can pass this.
+ */
+const PREPARE_AHEAD_MAX_LAYERS = 100_000
 /** What preparing a page needs drawn once it is laid out, such as its shaders' frames. */
 interface PageDrawing {
   drawPageShaderFrames(
@@ -268,12 +273,24 @@ export function createPageActions(
       aheadTimer = setTimeout(() => void prepareNextAhead(), PREPARE_AHEAD_REST_MS)
   }
 
+  /** Whether the user is moving the view, dragging a layer, or typing: a layout would stall it. */
+  function userIsBusy(): boolean {
+    const { navigation, transforming, editingTextId, renamingLabelId } = ctx.state
+    return (
+      navigation.phase === 'pan' ||
+      navigation.phase === 'zoom' ||
+      navigation.phase === 'momentum' ||
+      transforming ||
+      editingTextId !== null ||
+      renamingLabelId !== null
+    )
+  }
+
   async function prepareNextAhead(): Promise<void> {
     aheadTimer = null
-    const { phase } = ctx.state.navigation
-    if (phase === 'pan' || phase === 'zoom' || phase === 'momentum') return prepareAheadSoon()
+    if (userIsBusy()) return prepareAheadSoon()
     // Text is sized by a canvas, so pages wait for one.
-    if (!ctx.getRenderer()) return
+    if (!ctx.getRenderer() || ctx.graph.nodes.size >= PREPARE_AHEAD_MAX_LAYERS) return
     const pages = ctx.graph.getPages()
     const shown = pages.findIndex((page) => page.id === ctx.state.currentPageId)
     const page = pages
@@ -294,6 +311,12 @@ export function createPageActions(
   }
 
   ctx.onEditorEvent('page:shown', prepareAheadSoon)
+  // An edit or a repaint while the editor rests starts the rest again.
+  const restAgain = () => {
+    if (aheadTimer) prepareAheadSoon()
+  }
+  ctx.onEditorEvent('render:requested', restAgain)
+  ctx.onEditorEvent('repaint:requested', restAgain)
   ctx.onEditorEvent('graph:replaced', () => {
     preparedAhead.clear()
     prepareAheadSoon()

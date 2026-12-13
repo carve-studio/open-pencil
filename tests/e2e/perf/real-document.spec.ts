@@ -86,7 +86,7 @@ test('switching between the pages of a real document', async ({ page }) => {
     for (let round = 0; round < 5; round++)
       for (const { id } of heavy) trio.push(await timeSwitch(id))
     console.profileEnd('trio')
-    return { passes, trio }
+    return { passes, trio, layers: store.graph.nodes.size }
   })
   if (profile && profiling) {
     const { writeFile } = await import('node:fs/promises')
@@ -99,6 +99,7 @@ test('switching between the pages of a real document', async ({ page }) => {
   console.log(
     JSON.stringify({
       pages: result.passes[0].length,
+      layers: result.layers,
       ...(idle && {
         preparedAheadMs: round(idle.preparedAheadMs),
         aheadLongestFrameMs: round(idle.longestFrameMs)
