@@ -197,6 +197,44 @@ describe('shader frames on page preparation', () => {
     expect(editor.graph.images.get(shader.image)).toEqual(new Uint8Array([1]))
   })
 
+  test('a page prepared again draws the shaders its layers gained since', async () => {
+    const drawn: string[] = []
+    const editor = createEditor({
+      shaderRasterizer: {
+        render: (preset) => {
+          drawn.push(preset.components[0]?.type ?? '')
+          return Promise.resolve(new Uint8Array([1]))
+        }
+      }
+    })
+    const pageId = editor.state.currentPageId
+    try {
+      await editor.preparePage(pageId)
+      expect(drawn).toEqual([])
+
+      const changed = editor.graph.createNode('RECTANGLE', pageId, { width: 40, height: 20 })
+      const aurora = createShaderPaint(AURORA)
+      editor.graph.updateNode(changed.id, {
+        fills: [aurora.paint],
+        pluginData: withShaderPaints(changed, [aurora.paint], [aurora.shader])
+      })
+      await editor.preparePage(pageId)
+      expect(drawn).toEqual(['Aurora'])
+
+      const swirl = createShaderPaint(SWIRL)
+      editor.graph.createNode('RECTANGLE', pageId, {
+        width: 40,
+        height: 20,
+        fills: [swirl.paint],
+        pluginData: withShaderPaints(changed, [swirl.paint], [swirl.shader])
+      })
+      await editor.preparePage(pageId)
+      expect(drawn).toEqual(['Aurora', 'Swirl'])
+    } finally {
+      editor.dispose()
+    }
+  })
+
   test('a cancelled page drawing does not fail the drawing queued after it', async () => {
     const graph = new SceneGraph()
     const page = graph.getPages()[0]

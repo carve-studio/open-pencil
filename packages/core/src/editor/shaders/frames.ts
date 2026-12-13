@@ -128,6 +128,12 @@ export function createShaderFrames(
   const versions = new Map<string, number>()
   /** The layer whose frame is being stored, whose own write is not an edit of what it draws. */
   let storing: string | null = null
+  /**
+   * The document's layers with a shader paint, listed once a page is prepared and kept until a
+   * layer's plugin data, where a shader is kept, arrives or changes: a page shown again does not
+   * read every layer of the document for them.
+   */
+  let shaderLayers: SceneNode[] | null = null
 
   const frameKey = ({ preset, input }: ShownShader, node: SceneNode) =>
     JSON.stringify([
@@ -196,10 +202,12 @@ export function createShaderFrames(
   function staleOnPage(pageId: string): { id: string; shown: ShownShader }[] {
     const graph = ctx.graph
     const stale: { id: string; shown: ShownShader }[] = []
-    for (const node of graph.getAllNodes()) {
+    shaderLayers ??= [...graph.getAllNodes()].filter(
       // A shader is kept in plugin data, which almost no layer has.
-      if (node.pluginData.length === 0 || readShaderPaints(node).length === 0) continue
-      if (!graph.isDescendant(node.id, pageId)) continue
+      (node) => node.pluginData.length > 0 && readShaderPaints(node).length > 0
+    )
+    for (const node of shaderLayers) {
+      if (graph.getNode(node.id) !== node || !graph.isDescendant(node.id, pageId)) continue
       for (const shown of shownShaders(node))
         if (!isCurrent(shown, node)) stale.push({ id: node.id, shown })
     }
@@ -334,6 +342,7 @@ export function createShaderFrames(
   }
 
   ctx.onEditorEvent('node:created', (node) => {
+    if (node.pluginData.length > 0) shaderLayers = null
     if (readShaderPaints(node).length > 0) schedule(node.id)
     if (copiesStaleFrame(node)) versions.set(node.id, (versions.get(node.id) ?? 0) + 1)
     changedWithin(node.parentId)
@@ -341,6 +350,7 @@ export function createShaderFrames(
   ctx.onEditorEvent('node:updated', (id, changes) => {
     const node = ctx.graph.getNode(id)
     if (!node) return
+    if ('pluginData' in changes) shaderLayers = null
     if (FRAME_FIELDS.some((field) => field in changes) && readShaderPaints(node).length > 0)
       schedule(id)
     // A layer's frame storing itself changes nothing it draws; the layers around it take the
@@ -361,6 +371,7 @@ export function createShaderFrames(
     drawn.clear()
     pending.clear()
     versions.clear()
+    shaderLayers = null
   })
 
   /** Draws shader frames with `next`, or stops drawing them when null. */
