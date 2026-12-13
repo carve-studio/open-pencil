@@ -116,6 +116,37 @@ describe('tiles drawn ahead of a page visit', () => {
     }
   })
 
+  test('a page drawn ahead keeps what it recorded while a page already drawn is passed over', () => {
+    let time = 0
+    // Every slice is out of time at once, so it records one chunk and leaves the rest.
+    const scene = pagesScene(new TiledSceneController({ now: () => (time += 10) }))
+    const [second] = scene.others
+    const heavy = scene.graph.addPage('Heavy')
+    for (let index = 0; index < 400; index++) {
+      scene.graph.createNode('RECTANGLE', heavy.id, {
+        x: (index % 20) * 25,
+        y: Math.floor(index / 20) * 25,
+        width: 20,
+        height: 20,
+        fills: color(1, 0, 0)
+      })
+    }
+    const draw = (pageId: string) =>
+      scene.controller.ahead.draw(scene.renderer, scene.graph, pageId, OPENING, 8)
+    try {
+      scene.settle()
+      scene.drawAhead(second.pageId)
+
+      // As idle time draws the two neighbours: the one already drawn is asked first each time.
+      let slices = 0
+      while (slices++ < 2000 && !(draw(second.pageId) && draw(heavy.id)));
+
+      expect(slices).toBeLessThan(2000)
+    } finally {
+      scene.dispose()
+    }
+  })
+
   test('two pages drawn ahead are kept, beside the pages left behind', () => {
     const scene = pagesScene()
     const [second, third, fourth, fifth, sixth, seventh] = scene.others

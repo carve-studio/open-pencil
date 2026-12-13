@@ -44,8 +44,10 @@ test('switching between the pages of a real document', async ({ page }) => {
   const profileCold = process.env.OPENPENCIL_PERF_PROFILE_PASS === 'cold'
   // OPENPENCIL_PERF_REST=1 rests on each page, as a reader does, until nothing is done ahead.
   const rests = ahead && Boolean(process.env.OPENPENCIL_PERF_REST)
+  // OPENPENCIL_PERF_ORDER=jump visits the pages out of order, as a reader looking for one does.
+  const jumps = process.env.OPENPENCIL_PERF_ORDER === 'jump'
   const result = await page.evaluate(
-    async ({ profileCold, rests }) => {
+    async ({ profileCold, rests, jumps }) => {
       const found = window.openPencil?.getStore?.()
       if (!found) throw new Error('OpenPencil store not initialized')
       const store = found
@@ -75,7 +77,13 @@ test('switching between the pages of a real document', async ({ page }) => {
         if (rests) while (store.isPreparingAhead()) await frame()
         return { startedAt, switchMs, frameMs, settledMs, phases }
       }
-      const ids = store.graph.getPages().map((each) => each.id)
+      const inOrder = store.graph.getPages().map((each) => each.id)
+      // Jumping skips pages, by a stride that shares no factor with their number, so every
+      // page is visited once and none right after its neighbour.
+      const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b))
+      let stride = jumps ? 3 : 1
+      while (gcd(stride, inOrder.length) !== 1) stride++
+      const ids = inOrder.map((_, index) => inOrder[(index * stride) % inOrder.length])
       const passes: Array<Array<Awaited<ReturnType<typeof timeSwitch>>>> = []
       let profiledFrom = 0
       for (let pass = 0; pass < 3; pass++) {
@@ -99,7 +107,7 @@ test('switching between the pages of a real document', async ({ page }) => {
       if (!profileCold) console.profileEnd('trio')
       return { passes, trio, layers: store.graph.nodes.size, profiledFrom }
     },
-    { profileCold, rests }
+    { profileCold, rests, jumps }
   )
   if (profile && profiling) {
     const { writeFile } = await import('node:fs/promises')

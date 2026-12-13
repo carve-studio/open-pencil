@@ -53,8 +53,6 @@ export class TilesAhead {
     }
     const deadline = this.now() + budgetMs
     const index = this.content.indexAhead(graph, pageId)
-    if (index !== this.recordedFrom) this.pictures.clear()
-    this.recordedFrom = index
     const level = exactTileLevel(view.zoom * renderer.dpr)
     const viewport = {
       minX: -view.panX / view.zoom,
@@ -69,6 +67,10 @@ export class TilesAhead {
       for (const key of tileKeysForWorldBounds(pageId, level, viewport)) {
         const cached = this.tileCache.getIfPresent(key)
         if (cached && !cached.outdated) continue
+        // A page with its tiles all drawn records nothing, so it leaves what another page has
+        // recorded so far: asked first in every slice, it would otherwise undo that each time.
+        if (index !== this.recordedFrom) this.pictures.clear()
+        this.recordedFrom = index
         const budget = { now: this.now, remainingMs: Math.max(0, deadline - this.now()) }
         const recorded = recordTilePictures(
           renderer,
@@ -90,7 +92,7 @@ export class TilesAhead {
       renderer.pageColor = shownColor
     }
     this.content.keepAhead(pageId)
-    this.forgetPictures()
+    if (index === this.recordedFrom) this.forgetPictures()
     return true
   }
 
