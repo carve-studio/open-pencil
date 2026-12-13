@@ -458,6 +458,23 @@ test('a face’s subset is registered as it loads, so the first text drawn from 
   expect(manager.generation()).toBe(loaded)
 })
 
+test('a family loaded from several files registers each style’s own name as it loads', async () => {
+  const manager = offlineManager()
+  manager.attachProvider({} as CanvasKit, countingProvider().provider)
+  const family = 'Fonts Test Files Registered'
+  const regular = await Bun.file(join(FIXTURES, 'fonts', 'InterVariable-Latin.ttf')).arrayBuffer()
+  const bold = await Bun.file(join(FIXTURES, 'fonts', 'InterRegular-Faces.ttf')).arrayBuffer()
+  await manager.markLoaded(family, 'Regular', regular)
+  await manager.markLoaded(family, 'Bold', bold)
+  const loaded = manager.generation()
+
+  // The first loaded too: it drew under the family's name until the second file came.
+  expect(manager.renderFamily(family, 'Regular')).not.toBe(family)
+  expect(manager.renderFamily(family, 'Bold')).not.toBe(family)
+  // A new generation has every page laid out and drawn again.
+  expect(manager.generation()).toBe(loaded)
+})
+
 test('keeps the file it has when the same font is read or downloaded again', async () => {
   const manager = offlineManager()
   const family = 'Fonts Test Same File'

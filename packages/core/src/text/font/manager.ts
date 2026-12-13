@@ -1182,8 +1182,20 @@ export class FontManager {
     // here, with the load, it does not change the fonts in the middle of the first drawing that
     // asks for it, which would have every page laid out and drawn again.
     this.fileFamily(family, buffer)
+    this.registerRenderFamilies(family)
     if (!pageDrawsByName(source)) this.registerFontInBrowser(family, style, buffer)
     return buffer
+  }
+
+  /**
+   * Registers the names the styles of `family` draw under (`renderFamily`) as its files load.
+   * Left to the first text drawn in a style, the registration would change the fonts in the
+   * middle of that drawing and have every page laid out and drawn again.
+   */
+  private registerRenderFamilies(family: string): void {
+    const prefix = `${family}|`
+    for (const key of this.loadedFamilies.keys())
+      if (key.startsWith(prefix)) this.renderFamily(family, key.slice(prefix.length))
   }
 
   private registerAndCache(
@@ -1212,6 +1224,7 @@ export class FontManager {
     this.loadedFamilyNames.add(family)
     if (source) this.loadedFamilySources.set(key, source)
     this.registerFontInCanvasKit(family, buffer)
+    this.registerRenderFamilies(family)
     if (!pageDrawsByName(source)) this.registerFontInBrowser(family, style, buffer)
     for (const listener of this.faceListeners) listener(family, style)
     return buffer
