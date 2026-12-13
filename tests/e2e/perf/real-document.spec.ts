@@ -40,7 +40,9 @@ test('switching between the pages of a real document', async ({ page }) => {
         cdp.on('Profiler.consoleProfileFinished', ({ profile }) => resolve(profile))
       })
     : null
-  const result = await page.evaluate(async () => {
+  // OPENPENCIL_PERF_PROFILE_PASS=cold profiles the first visits instead of the heavy-page turns.
+  const profileCold = process.env.OPENPENCIL_PERF_PROFILE_PASS === 'cold'
+  const result = await page.evaluate(async (profileCold) => {
     const found = window.openPencil?.getStore?.()
     if (!found) throw new Error('OpenPencil store not initialized')
     const store = found
@@ -66,13 +68,17 @@ test('switching between the pages of a real document', async ({ page }) => {
       await frame()
       const frameMs = performance.now() - startedAt
       await settle()
-      return { switchMs, frameMs, settledMs: performance.now() - startedAt, phases }
+      return { startedAt, switchMs, frameMs, settledMs: performance.now() - startedAt, phases }
     }
     const ids = store.graph.getPages().map((each) => each.id)
     const passes: Array<Array<Awaited<ReturnType<typeof timeSwitch>>>> = []
+    let profiledFrom = 0
     for (let pass = 0; pass < 3; pass++) {
       const timings = []
+      if (pass === 0) profiledFrom = performance.now()
+      if (pass === 0 && profileCold) console.profile('cold')
       for (const id of ids) timings.push(await timeSwitch(id))
+      if (pass === 0 && profileCold) console.profileEnd('cold')
       passes.push(timings)
     }
     // The three pages that took longest to show first, visited in turn as a reader would.
@@ -82,15 +88,22 @@ test('switching between the pages of a real document', async ({ page }) => {
       .slice(0, 3)
     for (const { id } of heavy) await timeSwitch(id)
     const trio = []
-    console.profile('trio')
+    if (!profileCold) console.profile('trio')
     for (let round = 0; round < 5; round++)
       for (const { id } of heavy) trio.push(await timeSwitch(id))
-    console.profileEnd('trio')
-    return { passes, trio, layers: store.graph.nodes.size }
-  })
+    if (!profileCold) console.profileEnd('trio')
+    return { passes, trio, layers: store.graph.nodes.size, profiledFrom }
+  }, profileCold)
   if (profile && profiling) {
     const { writeFile } = await import('node:fs/promises')
     await writeFile(profiling, JSON.stringify(await profile))
+    // When each first visit ran, in milliseconds from the start of the cold profile, so its
+    // samples can be told from those of the settling between visits.
+    const windows = result.passes[0].map((each) => ({
+      from: each.startedAt - result.profiledFrom,
+      to: each.startedAt - result.profiledFrom + each.switchMs
+    }))
+    if (profileCold) await writeFile(`${profiling}.windows.json`, JSON.stringify(windows))
   }
   const round = (value: number) => Math.round(value * 10) / 10
   const sum = (values: number[]) => round(values.reduce((total, each) => total + each, 0))
@@ -106,6 +119,9 @@ test('switching between the pages of a real document', async ({ page }) => {
       }),
       coldSwitchMaxMs: max(result.passes[0].map((each) => each.switchMs)),
       coldSwitchTotalMs: sum(result.passes[0].map((each) => each.switchMs)),
+      coldPhases: result.passes[0].filter((each) => each.phases.length > 0).length,
+      coldSettledMaxMs: max(result.passes[0].map((each) => each.settledMs)),
+      coldSettledTotalMs: sum(result.passes[0].map((each) => each.settledMs)),
       secondSwitchTotalMs: sum(result.passes[1].map((each) => each.switchMs)),
       thirdSwitchTotalMs: sum(result.passes[2].map((each) => each.switchMs)),
       thirdSwitchMaxMs: max(result.passes[2].map((each) => each.switchMs)),

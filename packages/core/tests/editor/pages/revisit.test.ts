@@ -1,32 +1,46 @@
 import { expect, test } from 'bun:test'
 
+import { failingPopulationWorker } from '#core-tests/helpers/fig/population-worker'
+
 import type { CanvasKit } from '@open-pencil/canvaskit'
 import { createEditor } from '@open-pencil/core'
 import type { SkiaRenderer } from '@open-pencil/core/canvas'
+import { exportFigFile } from '@open-pencil/core/io/formats/fig'
+import { initCodec } from '@open-pencil/kiwi/fig/codec'
+import { SceneGraph } from '@open-pencil/scene-graph'
 import { asDouble } from '@open-pencil/test-support/doubles'
+
+import { deserializeSceneGraph, serializeSceneGraph } from '#core/kiwi/fig/parse/transfer'
+import {
+  registerFigPopulationWorker,
+  releaseFigPopulationWorker
+} from '#core/kiwi/fig/population/client'
+import { registerReaderRecovery } from '#core/kiwi/fig/session/document-state'
+import { openReaderSession } from '#core/kiwi/fig/session/reader'
+
+function drawingRenderer(): SkiaRenderer {
+  return asDouble<SkiaRenderer>({
+    fontsLoaded: true,
+    measureTextNode: () => ({ width: 10, height: 10 }),
+    nodeFontReadiness: () => 'ready',
+    syncFontGeneration: () => undefined,
+    invalidateAllPictures: () => undefined,
+    invalidateNodePicture: () => undefined,
+    invalidateVectorPath: () => undefined,
+    redrawNode: () => undefined,
+    redrawPatternTargetsAround: () => undefined,
+    forgetNode: () => undefined,
+    tiledScene: asDouble<SkiaRenderer['tiledScene']>({
+      invalidateNode: () => undefined,
+      invalidateStructure: () => undefined
+    })
+  })
+}
 
 /** An editor that draws, with a card on each of two pages, the first of them shown. */
 function twoPages(preparePagesAhead = false) {
   const editor = createEditor({ loadFont: async () => null, preparePagesAhead })
-  editor.setCanvasKit(
-    asDouble<CanvasKit>({}),
-    asDouble<SkiaRenderer>({
-      fontsLoaded: true,
-      measureTextNode: () => ({ width: 10, height: 10 }),
-      nodeFontReadiness: () => 'ready',
-      syncFontGeneration: () => undefined,
-      invalidateAllPictures: () => undefined,
-      invalidateNodePicture: () => undefined,
-      invalidateVectorPath: () => undefined,
-      redrawNode: () => undefined,
-      redrawPatternTargetsAround: () => undefined,
-      forgetNode: () => undefined,
-      tiledScene: asDouble<SkiaRenderer['tiledScene']>({
-        invalidateNode: () => undefined,
-        invalidateStructure: () => undefined
-      })
-    })
-  )
+  editor.setCanvasKit(asDouble<CanvasKit>({}), drawingRenderer())
   const first = editor.state.currentPageId
   const second = editor.graph.addPage('Second').id
   const card = editor.graph.createNode('FRAME', first, { width: 100, height: 50 })
@@ -87,6 +101,46 @@ test('pages prepared ahead are shown at their first visit without preparing them
   }
 })
 
+/** An editor that draws a document read from a file, whose pages after the first are unread. */
+async function threeUnreadPages() {
+  await initCodec()
+  const source = new SceneGraph()
+  source.createNode('FRAME', source.getPages()[0].id, { width: 100, height: 50 })
+  for (const name of ['Second', 'Third'])
+    source.createNode('FRAME', source.addPage(name).id, { width: 100, height: 50 })
+  const bytes = await exportFigFile(source)
+  const backend = openReaderSession(bytes.buffer as ArrayBuffer, 'first-page')
+  const graph = deserializeSceneGraph(serializeSceneGraph(backend.graph))
+  registerReaderRecovery(graph, bytes.buffer as ArrayBuffer, structuredClone(backend.checkpoint()))
+  registerFigPopulationWorker(graph, failingPopulationWorker())
+  const editor = createEditor({ graph, loadFont: async () => null, preparePagesAhead: true })
+  editor.setCanvasKit(asDouble<CanvasKit>({}), drawingRenderer())
+  const dispose = () => {
+    editor.dispose()
+    releaseFigPopulationWorker(graph)
+  }
+  return { editor, graph, pages: graph.getPages().map((page) => page.id), dispose }
+}
+
+test('pages read ahead from a file are shown at their first visit without preparing them', async () => {
+  const { editor, graph, pages, dispose } = await threeUnreadPages()
+  const [first, second, third] = pages
+  try {
+    await editor.switchPage(first)
+    while (editor.isPreparingAhead()) await Bun.sleep(20)
+
+    // Reading the third page changed the document after the second was read.
+    for (const pageId of [second, third]) {
+      const phases: string[] = []
+      await editor.switchPage(pageId, { onProgress: ({ phase }) => phases.push(phase) })
+      expect(graph.getChildren(pageId)).toHaveLength(1)
+      expect(phases).toEqual([])
+    }
+  } finally {
+    dispose()
+  }
+})
+
 test('no page is prepared ahead unless the editor is asked to', async () => {
   const { editor, first, second, phasesOf } = twoPages()
   try {
@@ -142,16 +196,16 @@ test('the rest before a page is prepared ahead starts again at every repaint', a
   }
 })
 
-test('no page is prepared ahead in a document that already holds many layers', async () => {
-  const { editor, first, second, phasesOf } = twoPages(true)
+test('no page is read ahead in a document that already holds many layers', async () => {
+  const { editor, graph, pages, dispose } = await threeUnreadPages()
   try {
-    Object.defineProperty(editor.graph.nodes, 'size', { get: () => 100_000 })
-    await phasesOf(first)
-    await Bun.sleep(400)
+    Object.defineProperty(graph.nodes, 'size', { get: () => 100_000 })
+    await editor.switchPage(pages[0])
+    while (editor.isPreparingAhead()) await Bun.sleep(20)
 
-    expect(editor.isPreparingAhead()).toBe(false)
-    expect(await phasesOf(second)).toContain('layout')
+    expect(graph.getChildren(pages[1])).toHaveLength(0)
+    expect(graph.getChildren(pages[2])).toHaveLength(0)
   } finally {
-    editor.dispose()
+    dispose()
   }
 })

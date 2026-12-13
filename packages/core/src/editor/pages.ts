@@ -256,7 +256,11 @@ export function createPageActions(
     return generation === pageSwitchGeneration ? { pageId, generation } : null
   }
 
-  /** The pages prepared ahead in this document, so one that cannot be kept is not tried again. */
+  /**
+   * The pages read ahead and those laid out ahead in this document, so one that failed is left
+   * to its own visit.
+   */
+  const readAhead = new Set<string>()
   const preparedAhead = new Set<string>()
   let aheadTimer: ReturnType<typeof setTimeout> | null = null
   let preparingAhead = false
@@ -286,27 +290,57 @@ export function createPageActions(
     )
   }
 
+  /** Reads `page` and loads its fonts, without laying it out; false when a switch overtook it. */
+  async function readPage(page: SceneNode, generation: number): Promise<boolean> {
+    const populated = await populatePage(page.id, generation)
+    if (populated === null || generation !== pageSwitchGeneration) return false
+    await resolveFonts([page.id, ...componentSetsUsed(ctx.graph, page.id)], page.name, {})
+    return generation === pageSwitchGeneration
+  }
+
+  /** The page nearest the one shown, in the pages panel, among those `wanted`. */
+  function nearestPage(wanted: (page: SceneNode) => boolean): SceneNode | undefined {
+    const pages = ctx.graph.getPages()
+    const shown = pages.findIndex((page) => page.id === ctx.state.currentPageId)
+    return pages
+      .map((each, index) => ({ each, distance: Math.abs(index - shown) }))
+      .filter(({ each }) => wanted(each))
+      .toSorted((a, b) => a.distance - b.distance)
+      .at(0)?.each
+  }
+
   async function prepareNextAhead(): Promise<void> {
     aheadTimer = null
     if (userIsBusy()) return prepareAheadSoon()
     // Text is sized by a canvas, so pages wait for one.
-    if (!ctx.getRenderer() || ctx.graph.nodes.size >= PREPARE_AHEAD_MAX_LAYERS) return
-    const pages = ctx.graph.getPages()
-    const shown = pages.findIndex((page) => page.id === ctx.state.currentPageId)
-    const page = pages
-      .map((each, index) => ({ each, distance: Math.abs(index - shown) }))
-      .filter(({ each }) => !preparedAhead.has(each.id) && !isPrepared(each.id))
-      .toSorted((a, b) => a.distance - b.distance)
-      .at(0)?.each
+    if (!ctx.getRenderer()) return
+    // Reading a page, or loading a face for it, undoes the preparation of every page before it.
+    // So the pages are all read with their fonts first, and laid out once none is left to read.
+    const unread =
+      ctx.graph.nodes.size < PREPARE_AHEAD_MAX_LAYERS
+        ? nearestPage((page) => !readAhead.has(page.id) && isReaderPagePending(ctx.graph, page.id))
+        : undefined
+    const page =
+      unread ??
+      nearestPage(
+        (each) =>
+          !preparedAhead.has(each.id) &&
+          !isReaderPagePending(ctx.graph, each.id) &&
+          !isPrepared(each.id)
+      )
     if (!page) return
-    preparedAhead.add(page.id)
+    const tried = unread ? readAhead : preparedAhead
+    tried.add(page.id)
     preparingAhead = true
     // A switch the user starts advances the generation, and this preparation gives way to it.
-    const prepared = await layOutPage(page, pageSwitchGeneration, {}).catch(() => null)
+    const generation = pageSwitchGeneration
+    const prepared = await (
+      unread ? readPage(page, generation) : layOutPage(page, generation, {})
+    ).catch(() => null)
     preparingAhead = false
     // Overtaken by a switch, it is tried again after the page that switch shows; a page that
     // failed is left to its own visit.
-    if (prepared === false) preparedAhead.delete(page.id)
+    if (prepared === false) tried.delete(page.id)
     else prepareAheadSoon()
   }
 
@@ -318,6 +352,7 @@ export function createPageActions(
   ctx.onEditorEvent('render:requested', restAgain)
   ctx.onEditorEvent('repaint:requested', restAgain)
   ctx.onEditorEvent('graph:replaced', () => {
+    readAhead.clear()
     preparedAhead.clear()
     prepareAheadSoon()
   })
