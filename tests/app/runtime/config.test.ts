@@ -15,6 +15,7 @@ describe('app runtime configuration', () => {
       showChrome: false,
       showRulers: false,
       showMinimap: false,
+      preparePagesAhead: false,
       collaborationTransport: 'test',
       collaborationRelayURL: 'ws://localhost:4000'
     })
@@ -22,6 +23,10 @@ describe('app runtime configuration', () => {
 
   test('shows the minimap in a test run only when asked', () => {
     expect(parseAppRuntimeConfig('?test&minimap').showMinimap).toBe(true)
+  })
+
+  test('prepares pages ahead in a test run only when asked', () => {
+    expect(parseAppRuntimeConfig('?test&prepare-ahead').preparePagesAhead).toBe(true)
   })
 
   test('uses production-safe defaults for absent or unknown values', () => {
@@ -32,6 +37,7 @@ describe('app runtime configuration', () => {
       showChrome: true,
       showRulers: true,
       showMinimap: true,
+      preparePagesAhead: true,
       collaborationTransport: 'default',
       collaborationRelayURL: null
     })

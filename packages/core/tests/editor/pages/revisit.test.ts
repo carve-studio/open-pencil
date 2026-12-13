@@ -6,8 +6,8 @@ import type { SkiaRenderer } from '@open-pencil/core/canvas'
 import { asDouble } from '@open-pencil/test-support/doubles'
 
 /** An editor that draws, with a card on each of two pages, the first of them shown. */
-function twoPages() {
-  const editor = createEditor({ loadFont: async () => null })
+function twoPages(preparePagesAhead = false) {
+  const editor = createEditor({ loadFont: async () => null, preparePagesAhead })
   editor.setCanvasKit(
     asDouble<CanvasKit>({}),
     asDouble<SkiaRenderer>({
@@ -68,4 +68,42 @@ test('a page shown again is prepared again once a layer changed, on it or anothe
   } finally {
     editor.dispose()
   }
+})
+
+test('pages prepared ahead are shown at their first visit without preparing them', async () => {
+  const { editor, first, second, phasesOf } = twoPages(true)
+  const third = editor.graph.addPage('Third').id
+  editor.graph.createNode('FRAME', third, { width: 100, height: 50 })
+  try {
+    expect(await phasesOf(first)).toContain('layout')
+    expect(editor.isPreparingAhead()).toBe(true)
+    while (editor.isPreparingAhead()) await Bun.sleep(20)
+
+    expect(await phasesOf(third)).toEqual([])
+    expect(await phasesOf(second)).toEqual([])
+    expect(editor.state.currentPageId).toBe(second)
+  } finally {
+    editor.dispose()
+  }
+})
+
+test('no page is prepared ahead unless the editor is asked to', async () => {
+  const { editor, first, second, phasesOf } = twoPages()
+  try {
+    await phasesOf(first)
+
+    expect(editor.isPreparingAhead()).toBe(false)
+    expect(await phasesOf(second)).toContain('layout')
+  } finally {
+    editor.dispose()
+  }
+})
+
+test('an editor disposed while it rests prepares no page', async () => {
+  const { editor, first, phasesOf } = twoPages(true)
+  await phasesOf(first)
+
+  editor.dispose()
+
+  expect(editor.isPreparingAhead()).toBe(false)
 })

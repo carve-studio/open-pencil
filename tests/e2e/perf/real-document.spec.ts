@@ -5,12 +5,30 @@ const FIXTURE = process.env.OPENPENCIL_PERF_FIG ?? '/tests/fixtures/material3.fi
 
 test('switching between the pages of a real document', async ({ page }) => {
   test.setTimeout(600_000)
-  await page.goto('/?test&no-chrome&no-rulers')
+  const ahead = Boolean(process.env.OPENPENCIL_PERF_AHEAD)
+  await page.goto(`/?test&no-chrome&no-rulers${ahead ? '&prepare-ahead' : ''}`)
   const canvas = new CanvasHelper(page)
   await canvas.waitForInit()
   await page.evaluate((path) => window.openPencil?.openFile?.(path), FIXTURE)
   await canvas.waitForRender()
 
+  // With pages prepared ahead, the visits are timed once every page is, and so is the wait.
+  const idle = ahead
+    ? await page.evaluate(async () => {
+        const store = window.openPencil?.getStore?.()
+        if (!store) throw new Error('OpenPencil store not initialized')
+        const startedAt = performance.now()
+        let longestFrameMs = 0
+        let last = startedAt
+        while (store.isPreparingAhead()) {
+          const now = await new Promise<number>(requestAnimationFrame)
+          longestFrameMs = Math.max(longestFrameMs, now - last)
+          last = now
+          if (now - startedAt > 120_000) break
+        }
+        return { preparedAheadMs: performance.now() - startedAt, longestFrameMs }
+      })
+    : null
   const profiling = process.env.OPENPENCIL_PERF_PROFILE
   const cdp = profiling ? await page.context().newCDPSession(page) : null
   if (cdp) {
@@ -81,6 +99,11 @@ test('switching between the pages of a real document', async ({ page }) => {
   console.log(
     JSON.stringify({
       pages: result.passes[0].length,
+      ...(idle && {
+        preparedAheadMs: round(idle.preparedAheadMs),
+        aheadLongestFrameMs: round(idle.longestFrameMs)
+      }),
+      coldSwitchMaxMs: max(result.passes[0].map((each) => each.switchMs)),
       coldSwitchTotalMs: sum(result.passes[0].map((each) => each.switchMs)),
       secondSwitchTotalMs: sum(result.passes[1].map((each) => each.switchMs)),
       thirdSwitchTotalMs: sum(result.passes[2].map((each) => each.switchMs)),

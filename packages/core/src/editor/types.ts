@@ -419,6 +419,11 @@ export interface EditorOptions {
   /** What draws shader frames, which needs a GPU; without one, saved frames stay. */
   shaderRasterizer?: ShaderRasterizer | null
   skipInitialGraphSetup?: boolean
+  /**
+   * Reads and lays out the other pages while the editor is idle, nearest first, so the first
+   * visit of one shows it without waiting. Each page's layout runs in one piece.
+   */
+  preparePagesAhead?: boolean
 }
 
 export interface EditorContext {

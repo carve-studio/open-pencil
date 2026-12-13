@@ -206,12 +206,11 @@ export function createEditor(options?: EditorOptions) {
     handleUndoChange: undoReplay.handle
   }
 
-  // Assemble domain modules
   const viewport = createViewportActions(ctx)
   const selection = createSelectionActions(ctx)
   const shaderFrames = createShaderFrames(ctx, options)
   const meshFrames = createMeshFrames(ctx)
-  const pages = createPageActions(ctx, shaderFrames)
+  const pages = createPageActions(ctx, shaderFrames, options)
   const guides = createGuideActions(ctx)
   const designIssues = createDesignIssueActions(ctx)
   const structure = createStructureActions(ctx)
@@ -368,6 +367,7 @@ export function createEditor(options?: EditorOptions) {
     stopFontLoadEvents()
     stopUnblockEvents()
     meshFrames.disposeMeshFrames()
+    pages.stopPreparingAhead()
     unsubscribeFromGraph()
     // A presentation's, a build preview's, a playing timeline's, and a preview's frames would go
     // on drawing.

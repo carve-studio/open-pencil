@@ -39,6 +39,7 @@ import {
   type AppSwitchPageOptions
 } from '@/app/editor/session/types'
 import { notificationMessages } from '@/app/i18n/notifications'
+import { appRuntimeConfig } from '@/app/runtime/config'
 import { toast } from '@/app/shell/ui'
 import { IS_TAURI } from '@/constants'
 
@@ -58,6 +59,7 @@ function buildEditorStore(initialGraph?: SceneGraph) {
     shaderRasterizer: createShaderRasterizer(),
     resolveFigmaClipboardImages: IS_TAURI ? resolveFigmaClipboardImages : undefined,
     skipInitialGraphSetup: !!initialGraph,
+    preparePagesAhead: appRuntimeConfig.preparePagesAhead,
     getUserName: () => useCollabIdentity().name.value
   })
   const canvasReadiness = createDeferred<undefined>()

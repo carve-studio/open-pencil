@@ -22,7 +22,7 @@ import { prepareGraphFonts } from '#core/text/prepare'
 
 import { createPageLayouts } from './pages/layouts'
 import { createPageViewportStore } from './pages/viewports'
-import type { EditorContext } from './types'
+import type { EditorContext, EditorOptions } from './types'
 
 export interface PageSwitchProgress {
   phase:
@@ -53,6 +53,8 @@ function throwIfAborted(signal?: AbortSignal): void {
 }
 
 const MAX_CONCURRENT_FONT_LOADS = 4
+/** How long the editor rests before it prepares the next page ahead. */
+const PREPARE_AHEAD_REST_MS = 300
 /** What preparing a page needs drawn once it is laid out, such as its shaders' frames. */
 interface PageDrawing {
   drawPageShaderFrames(
@@ -89,7 +91,11 @@ export function componentSetsUsed(graph: SceneGraph, pageId: string): string[] {
   return [...sets]
 }
 
-export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
+export function createPageActions(
+  ctx: EditorContext,
+  drawing?: PageDrawing,
+  options?: Pick<EditorOptions, 'preparePagesAhead'>
+) {
   const pageViewportStore = createPageViewportStore(ctx)
   const pageLayouts = createPageLayouts(ctx)
   function syncPageColor() {
@@ -180,6 +186,18 @@ export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
     }
   }
 
+  /**
+   * Whether `pageId` was prepared with no layer changed anywhere since: it is laid out with its
+   * fonts, and so are the sets it uses, so nothing is read or walked again to show it.
+   */
+  function isPrepared(pageId: string): boolean {
+    return (
+      !isReaderPagePending(ctx.graph, pageId) &&
+      preparedAt.get(pageId) === pageLayouts.editCount() &&
+      pageLayouts.isCurrent(pageId)
+    )
+  }
+
   /** Reads `page`, loads its fonts and lays it out; false when another switch overtook it. */
   async function layOutPage(
     page: SceneNode,
@@ -226,18 +244,60 @@ export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
     const generation = ++pageSwitchGeneration
     throwIfAborted(options.signal)
 
-    // A page shown before, with no layer changed anywhere since, is laid out with its fonts, and
-    // so are the sets it uses: nothing is read or walked again, and no progress is reported.
-    const ready =
-      !isReaderPagePending(ctx.graph, pageId) &&
-      preparedAt.get(pageId) === pageLayouts.editCount() &&
-      pageLayouts.isCurrent(pageId)
-    if (!ready && !(await layOutPage(page, generation, options))) return null
+    if (!isPrepared(pageId) && !(await layOutPage(page, generation, options))) return null
     // Frames are drawn at the size layout gives each layer.
     await drawing?.drawPageShaderFrames(pageId, options)
     throwIfAborted(options.signal)
     return generation === pageSwitchGeneration ? { pageId, generation } : null
   }
+
+  /** The pages prepared ahead in this document, so one that cannot be kept is not tried again. */
+  const preparedAhead = new Set<string>()
+  let aheadTimer: ReturnType<typeof setTimeout> | null = null
+  let preparingAhead = false
+
+  function stopPreparingAhead() {
+    if (aheadTimer) clearTimeout(aheadTimer)
+    aheadTimer = null
+  }
+
+  /** Prepares the nearest page not prepared yet once the editor has rested, then the next. */
+  function prepareAheadSoon() {
+    stopPreparingAhead()
+    if (options?.preparePagesAhead)
+      aheadTimer = setTimeout(() => void prepareNextAhead(), PREPARE_AHEAD_REST_MS)
+  }
+
+  async function prepareNextAhead(): Promise<void> {
+    aheadTimer = null
+    const { phase } = ctx.state.navigation
+    if (phase === 'pan' || phase === 'zoom' || phase === 'momentum') return prepareAheadSoon()
+    // Text is sized by a canvas, so pages wait for one.
+    if (!ctx.getRenderer()) return
+    const pages = ctx.graph.getPages()
+    const shown = pages.findIndex((page) => page.id === ctx.state.currentPageId)
+    const page = pages
+      .map((each, index) => ({ each, distance: Math.abs(index - shown) }))
+      .filter(({ each }) => !preparedAhead.has(each.id) && !isPrepared(each.id))
+      .toSorted((a, b) => a.distance - b.distance)
+      .at(0)?.each
+    if (!page) return
+    preparedAhead.add(page.id)
+    preparingAhead = true
+    // A switch the user starts advances the generation, and this preparation gives way to it.
+    const prepared = await layOutPage(page, pageSwitchGeneration, {}).catch(() => null)
+    preparingAhead = false
+    // Overtaken by a switch, it is tried again after the page that switch shows; a page that
+    // failed is left to its own visit.
+    if (prepared === false) preparedAhead.delete(page.id)
+    else prepareAheadSoon()
+  }
+
+  ctx.onEditorEvent('page:shown', prepareAheadSoon)
+  ctx.onEditorEvent('graph:replaced', () => {
+    preparedAhead.clear()
+    prepareAheadSoon()
+  })
 
   function commitPageSwitch(prepared: PreparedPage): boolean {
     if (prepared.generation !== pageSwitchGeneration) return false
@@ -407,6 +467,9 @@ export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
     loadPageNodes,
     pageHoldingNode,
     preparePageNodes,
+    stopPreparingAhead,
+    /** Whether a page is being prepared ahead, or one is about to be. */
+    isPreparingAhead: () => preparingAhead || aheadTimer !== null,
     pageSwitchCount,
     preparePage,
     commitPageSwitch,

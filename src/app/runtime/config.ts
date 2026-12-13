@@ -10,6 +10,8 @@ export interface AppRuntimeConfig {
   showRulers: boolean
   /** Test runs show the minimap only when asked with `minimap`, so their captures stay as drawn. */
   showMinimap: boolean
+  /** Test runs prepare a page when it is shown, unless asked with `prepare-ahead`. */
+  preparePagesAhead: boolean
   collaborationTransport: CollaborationTransportMode
   collaborationRelayURL: string | null
 }
@@ -23,6 +25,7 @@ export function parseAppRuntimeConfig(search: string): AppRuntimeConfig {
     showChrome: !params.has('no-chrome'),
     showRulers: !params.has('no-rulers'),
     showMinimap: !params.has('test') || params.has('minimap'),
+    preparePagesAhead: !params.has('test') || params.has('prepare-ahead'),
     collaborationTransport: params.get('collabTransport') === 'test' ? 'test' : 'default',
     collaborationRelayURL: params.get('collabRelay')
   }
