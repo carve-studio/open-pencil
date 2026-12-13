@@ -12,10 +12,10 @@ import {
 import { rendererNow } from '#core/canvas/renderer/clock'
 import type { SkiaRenderer } from '#core/canvas/renderer/skia'
 
-import type { CachedTile } from './cache'
+import type { CachedTile, TileImageCache } from './cache'
 import type { TileCostModel } from './cost'
 import { TILE_DEVICE_SIZE, type TileKey, type TileWorldBounds, tileWorldBounds } from './geometry'
-import type { TileJobResult } from './scheduler'
+import type { TileJob, TileJobResult } from './scheduler'
 import { makeTileSurface, type TileSurfacePool } from './surface-pool'
 
 /** The most device pixels a tile renders around itself for the backdrop effects drawn in it. */
@@ -253,6 +253,25 @@ export function downsampleTile(
     canvas.restore()
     surfacePool.release(surface)
   }
+}
+
+/**
+ * `job`'s tile downsampled from its children in the cache. Null when a child has gone since the
+ * job was planned; the next plan decides again.
+ */
+export function downsampleFromCache(
+  renderer: SkiaRenderer,
+  tileCache: TileImageCache,
+  job: TileJob,
+  surfacePool: TileSurfacePool
+): RenderedTile | null {
+  const children: CachedTile[] = []
+  for (const childKey of childTileKeys(job.key)) {
+    const child = tileCache.getIfPresent(childKey)
+    if (!child || child.contentGeneration !== job.contentGeneration) return null
+    children.push(child)
+  }
+  return downsampleTile(renderer, job.key, children, surfacePool)
 }
 
 /** The scheduler's account of a rendered tile: over budget when it alone took longer than one. */

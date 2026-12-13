@@ -7,7 +7,6 @@ import { navigating } from '#core/canvas/renderer/navigation'
 import type { SkiaRenderer } from '#core/canvas/renderer/skia'
 
 import {
-  type CachedTile,
   TileImageCache,
   viewportTileBytes,
   viewportTileCacheBudget,
@@ -20,9 +19,8 @@ import { exactTileLevel, type TileKey, tileLevel, type TileWorldBounds } from '.
 import { type TilePlan, planTiles, type TilePlanOptions, standInLookup } from './planner'
 import { drawPresentation, resolveVisible, type VisiblePresentation } from './presentation'
 import {
-  childTileKeys,
   deleteRenderedTile,
-  downsampleTile,
+  downsampleFromCache,
   estimateTileCost,
   recordTilePictures,
   renderTile,
@@ -198,6 +196,7 @@ export class TiledSceneController {
     contentGeneration: number,
     navigationGeneration: number
   ): TiledSceneFrameResult {
+    const began = this.now()
     this.navigationGeneration = navigationGeneration
     this.navigationActive = navigating(renderer.navigationPhase)
     this.syncPageLook(renderer)
@@ -308,11 +307,12 @@ export class TiledSceneController {
     const visiblePending = next.visible.some(
       ({ tile }) => tile?.contentGeneration !== contentGeneration
     )
+    const unmeasured = this.measureLayers(graph, began, covered, visiblePending)
+    const queued = this.scheduler.pending() > 0 || unmeasured
     return {
       covered,
       pending: visiblePending || !covered || this.pictureCache.hasOutgrown(),
-      backgroundPending:
-        !this.navigationActive && (this.scheduler.pending() > 0 || this.backgroundWaiting),
+      backgroundPending: !this.navigationActive && (queued || this.backgroundWaiting),
       metrics,
       fallbackTileCount: presentation.fallback.length,
       uncoveredAreaCount: presentation.uncovered,
@@ -499,7 +499,7 @@ export class TiledSceneController {
     }
     const tile =
       job.kind === 'downsample'
-        ? this.downsample(renderer, job)
+        ? downsampleFromCache(renderer, this.tileCache, job, this.surfacePool)
         : renderTile(renderer, graph, index, job.key, this.pictureCache, this.surfacePool)
     if (!tile) return { renderMs: 0, overBudget: job.kind !== 'downsample' }
     if (job.kind !== 'downsample') {
@@ -577,15 +577,15 @@ export class TiledSceneController {
     this.startRecordingPass()
   }
 
-  /** Null when a child has gone since the job was planned; the next plan decides again. */
-  private downsample(renderer: SkiaRenderer, job: TileJob) {
-    const children: CachedTile[] = []
-    for (const childKey of childTileKeys(job.key)) {
-      const child = this.tileCache.getIfPresent(childKey)
-      if (!child || child.contentGeneration !== job.contentGeneration) return null
-      children.push(child)
-    }
-    return downsampleTile(renderer, job.key, children, this.surfacePool)
+  /**
+   * Measures what each layer drew in what a frame with the view drawn has left of its budget;
+   * true while layers remain for later frames.
+   */
+  private measureLayers(graph: SceneGraph, began: number, covered: boolean, pending: boolean) {
+    const spent = () => this.now() - began >= TILE_FRAME_BUDGET_MS
+    if (covered && !pending && !this.navigationActive)
+      this.pictureCache.measureDrawnLayers(graph, spent)
+    return this.pictureCache.hasUnmeasured()
   }
 
   /** Whether the cache holds a fresh tile for `key`. */

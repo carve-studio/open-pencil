@@ -65,6 +65,13 @@ export class RenderChunkPictureCache {
    * content takes them at the next frame and builds their subtrees again (`takeOutgrown`).
    */
   private outgrown: RenderChunk[] = []
+  /**
+   * The subtree chunks recorded whose layers are not measured yet, latest last, each with its
+   * root and whether its picture greeked its texts. Measuring a page's every layer costs a
+   * third of recording it, so it waits for frames that have the view drawn. A chunk leaves when
+   * its picture is dropped: its layers have changed since, and can no longer be measured as drawn.
+   */
+  private readonly unmeasured = new Map<string, { nodeId: string; greeked: boolean }>()
 
   /**
    * A picture holds for the renderer's fonts, and, when it drew image previews, for a detail no
@@ -106,14 +113,14 @@ export class RenderChunkPictureCache {
     } = recordSamplingDetail(renderer, () =>
       recordingChunk(renderer, () => recordRenderChunk(renderer, graph, chunk))
     )
+    // The layers the picture drew are measured once the view is drawn (`measureDrawnLayers`);
+    // until then they are unknown, as those of the picture before it no longer hold.
+    this.drawnLayers.delete(chunk.id)
+    this.unmeasured.delete(chunk.id)
     // A chunk is split past this many layers unless it draws as one, as under opacity or a mask;
     // recording every layer of a larger one would cost more than redrawing it whole.
     if (chunk.kind === 'subtree' && chunk.nodeCount <= MAX_CHUNK_NODES) {
-      // Greeked text draws inside its box, which its estimated ink holds: its glyphs stay unset.
-      const layers = () => layerBounds(graph, chunk.nodeId)
-      this.drawnLayers.set(chunk.id, greeked ? withEstimatedTextInk(layers) : layers())
-    } else {
-      this.drawnLayers.delete(chunk.id)
+      this.unmeasured.set(chunk.id, { nodeId: chunk.nodeId, greeked })
     }
     // A picture that greeked a text leaves the check to a finer one, which sets its glyphs.
     if (chunk.estimated && !greeked) this.checkEstimate(graph, chunk)
@@ -147,6 +154,27 @@ export class RenderChunkPictureCache {
     return outgrown
   }
 
+  /** Whether a recorded chunk still waits for its layers to be measured. */
+  hasUnmeasured(): boolean {
+    return this.unmeasured.size > 0
+  }
+
+  /**
+   * Measures the layers of the chunks recorded since, the latest first, as an edit is likeliest
+   * to change the layer just drawn again: one chunk at least, and more until `expired`.
+   */
+  measureDrawnLayers(graph: SceneGraph, expired: () => boolean): void {
+    const pending = [...this.unmeasured]
+    for (let last = pending.length - 1; last >= 0; last--) {
+      const [chunkId, { nodeId, greeked }] = pending[last]
+      this.unmeasured.delete(chunkId)
+      // Greeked text draws inside its box, which its estimated ink holds: its glyphs stay unset.
+      const layers = () => layerBounds(graph, nodeId)
+      this.drawnLayers.set(chunkId, greeked ? withEstimatedTextInk(layers) : layers())
+      if (expired()) return
+    }
+  }
+
   /** Whether `chunk`'s picture is recorded for the renderer's current fonts and detail. */
   has(renderer: SkiaRenderer, chunk: RenderChunk): boolean {
     return this.current(renderer, this.sampledAlike(renderer, chunk.id))
@@ -155,6 +183,7 @@ export class RenderChunkPictureCache {
   invalidate(chunkId: string): void {
     this.entries.get(chunkId)?.release()
     this.entries.delete(chunkId)
+    this.unmeasured.delete(chunkId)
   }
 
   /** Drops `chunkId`'s picture and the layers it drew, as when the chunk is built again. */
@@ -165,7 +194,7 @@ export class RenderChunkPictureCache {
 
   /**
    * Where the latest picture of `chunkId` drew `nodeId`: null when it drew nothing of it, and
-   * undefined when no picture of the chunk recorded its layers.
+   * undefined when no picture of the chunk recorded its layers, or they are not measured yet.
    */
   drawnBounds(chunkId: string, nodeId: string): VisualBounds | null | undefined {
     const layers = this.drawnLayers.get(chunkId)
@@ -180,6 +209,7 @@ export class RenderChunkPictureCache {
     }
     this.entries.clear()
     this.drawnLayers.clear()
+    this.unmeasured.clear()
   }
 
   size(): number {
