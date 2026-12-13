@@ -317,6 +317,11 @@ export class TileImageCache {
     return this.entries.size
   }
 
+  /** Whether `tiles` more tiles fit without evicting another. */
+  hasRoom(tiles = 1): boolean {
+    return this.byteSize() + tiles * TILE_BYTES <= this.budget()
+  }
+
   byteSize(): number {
     return this.entries.weight
   }

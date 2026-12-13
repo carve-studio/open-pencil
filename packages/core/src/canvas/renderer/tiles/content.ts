@@ -21,7 +21,7 @@ import {
 /** How many pages left behind keep their index and tiles, to show again at once on return. */
 const KEPT_PAGES = 4
 /** How many pages drawn ahead and not visited yet are kept beside them. */
-const KEPT_AHEAD_PAGES = 2
+export const KEPT_AHEAD_PAGES = 8
 
 interface ContentResets {
   pageSwitched: () => void
@@ -201,6 +201,8 @@ export class TilePageContent {
 
   /** Keeps the page drawn ahead, its tiles drawn, as a page left behind is kept. */
   keepAhead(pageId: string): void {
+    // A page asked for again stays the latest kept, so the pages no longer asked for go first.
+    if (this.keptAhead.delete(pageId)) this.keptAhead.add(pageId)
     if (this.ahead?.page !== pageId) return
     this.kept.set(pageId, this.ahead.index)
     this.ahead = null
@@ -209,6 +211,11 @@ export class TilePageContent {
       if (this.keptAhead.size <= KEPT_AHEAD_PAGES) break
       this.forgetPage(oldest)
     }
+  }
+
+  /** Whether `pageId` is kept with its tiles, left behind or drawn ahead. */
+  keeps(pageId: string): boolean {
+    return this.kept.has(pageId)
   }
 
   /** Drops what is kept of `pageId`, a page not on screen: its index and its tiles. */

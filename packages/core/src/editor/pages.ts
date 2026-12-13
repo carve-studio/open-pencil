@@ -3,6 +3,7 @@ import { instanceMainComponent, keepUsedMainComponents } from '@open-pencil/scen
 import type { Color } from '@open-pencil/scene-graph/primitives'
 
 import type { SkiaRenderer } from '#core/canvas/renderer/skia'
+import { KEPT_AHEAD_PAGES } from '#core/canvas/renderer/tiles'
 import {
   getPageColor,
   setDefaultPageBackground,
@@ -316,9 +317,10 @@ export function createPageActions(
   }
 
   /**
-   * Draws a slice of the tiles the pages after and before the one shown will open with, once
-   * they are prepared, the next page first: the two a reader is likeliest to turn to. True
-   * while tiles remain to draw.
+   * Draws a slice of the tiles the pages around the one shown will open with, once they are
+   * prepared: the nearest first, the next before the previous. The two neighbours a reader is
+   * likeliest to turn to are always drawn; those further off only into tile memory left over.
+   * True while tiles remain to draw.
    */
   function drawNeighboursAhead(): boolean {
     const pages = ctx.graph.getPages()
@@ -328,8 +330,13 @@ export function createPageActions(
       (each) => each.tracksSceneSettlement && each.pageId === ctx.state.currentPageId
     )
     if (shown === -1 || !renderer) return false
-    for (const page of [pages.at(shown + 1), shown > 0 ? pages[shown - 1] : undefined]) {
-      const viewport = page && isPrepared(page.id) && pageViewportStore.openingViewport(page.id)
+    const around = pages
+      .map((page, index) => ({ page, away: index - shown }))
+      .filter(({ away }) => away !== 0)
+      .toSorted((a, b) => Math.abs(a.away) - Math.abs(b.away) || b.away - a.away)
+      .slice(0, KEPT_AHEAD_PAGES)
+    for (const { page, away } of around) {
+      const viewport = isPrepared(page.id) && pageViewportStore.openingViewport(page.id)
       if (!viewport) continue
       const view = { ...viewport, pageColor: getPageColor(page) }
       const drawn = renderer.tiledScene.ahead.draw(
@@ -337,7 +344,8 @@ export function createPageActions(
         ctx.graph,
         page.id,
         view,
-        DRAW_AHEAD_SLICE_MS
+        DRAW_AHEAD_SLICE_MS,
+        Math.abs(away) > 1
       )
       if (!drawn) return true
     }

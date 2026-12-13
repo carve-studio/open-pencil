@@ -11,6 +11,7 @@ export {
 } from './geometry'
 export type { TileKey, TileWorldBounds } from './geometry'
 export { TiledSceneController } from './controller'
+export { KEPT_AHEAD_PAGES } from './content'
 export type { TiledSceneFrameResult } from './frame'
 export { planTiles, standInLookup } from './planner'
 export type { TilePlan, TilePlanOptions } from './planner'

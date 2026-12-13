@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, test } from 'bun:test'
 import { getCanvasKit } from '@open-pencil/core/canvaskit'
 
 import type { SkiaRenderer } from '#core/canvas'
-import { TiledSceneController } from '#core/canvas/renderer/tiles'
+import { KEPT_AHEAD_PAGES, TiledSceneController } from '#core/canvas/renderer/tiles'
 
 import { color, createGridScene, pixelAt, renderUntilSettled } from './helpers'
 
@@ -19,11 +19,11 @@ const GREEN = { r: 0, g: 1, b: 0, a: 1 }
 const OPENING = { panX: 0, panY: 0, zoom: 1, pageColor: GREEN }
 
 describe('tiles drawn ahead of a page visit', () => {
-  /** A grid page on screen and six more pages, a red square on each. */
-  function pagesScene(controller = new TiledSceneController()) {
+  /** A grid page on screen and `pages` more pages, a red square on each. */
+  function pagesScene(controller = new TiledSceneController(), pages = 6) {
     const scene = createGridScene(ck)
     const { graph, renderer, surface } = scene
-    const others = Array.from({ length: 6 }, (_, index) => {
+    const others = Array.from({ length: pages }, (_, index) => {
       const page = graph.addPage(`Page ${index + 2}`)
       const square = graph.createNode('RECTANGLE', page.id, {
         x: 40,
@@ -147,7 +147,7 @@ describe('tiles drawn ahead of a page visit', () => {
     }
   })
 
-  test('two pages drawn ahead are kept, beside the pages left behind', () => {
+  test('pages drawn ahead are kept beside the pages left behind, and take no place of theirs', () => {
     const scene = pagesScene()
     const [second, third, fourth, fifth, sixth, seventh] = scene.others
     const first = scene.pageId
@@ -162,7 +162,7 @@ describe('tiles drawn ahead of a page visit', () => {
       for (const { pageId } of [second, third, fourth]) revisit(pageId)
       for (const { pageId } of [fifth, sixth, seventh]) scene.drawAhead(pageId)
 
-      // Three pages left behind and two drawn ahead: the two take no place of the four.
+      // Three pages left behind and three drawn ahead: those take no place of the four.
       expect(revisit(first, WHITE)).toEqual({ covered: true, rendered: 0 })
       expect(revisit(second.pageId)).toEqual({ covered: true, rendered: 0 })
       expect(revisit(sixth.pageId)).toEqual({ covered: true, rendered: 0 })
@@ -170,10 +170,8 @@ describe('tiles drawn ahead of a page visit', () => {
       expect(revisit(seventh.pageId)).toEqual({ covered: true, rendered: 0 })
       // The page shown next is not the one to go, though it is now the least recently left.
       expect(revisit(fourth.pageId)).toEqual({ covered: true, rendered: 0 })
-      expect(scene.visit(third.pageId).rendered).toBeGreaterThan(0)
-      // The first of the three drawn ahead made room for the third of them.
-      scene.settle()
-      expect(scene.visit(fifth.pageId).rendered).toBeGreaterThan(0)
+      expect(revisit(third.pageId).rendered).toBeGreaterThan(0)
+      expect(scene.visit(fifth.pageId)).toEqual({ covered: true, rendered: 0 })
     } finally {
       scene.dispose()
     }
@@ -194,6 +192,56 @@ describe('tiles drawn ahead of a page visit', () => {
       expect(rgbAt(scene, 80, 80)).toEqual([0, 0, 255])
     } finally {
       scene.dispose()
+    }
+  })
+
+  test('past the limit the page drawn ahead and asked for longest ago goes', () => {
+    const scene = pagesScene(new TiledSceneController(), KEPT_AHEAD_PAGES + 1)
+    const [nearest, next] = scene.others
+    const furthest = scene.others[KEPT_AHEAD_PAGES]
+    try {
+      scene.settle()
+      for (const { pageId } of scene.others.slice(0, KEPT_AHEAD_PAGES)) scene.drawAhead(pageId)
+      // Asked for again, as in every slice of idle time, the nearest is the latest kept.
+      scene.drawAhead(nearest.pageId)
+      scene.drawAhead(furthest.pageId)
+
+      expect(scene.visit(nearest.pageId)).toEqual({ covered: true, rendered: 0 })
+      scene.settle()
+      expect(scene.visit(furthest.pageId)).toEqual({ covered: true, rendered: 0 })
+      scene.settle()
+      expect(scene.visit(next.pageId).rendered).toBeGreaterThan(0)
+    } finally {
+      scene.dispose()
+    }
+  })
+
+  test('a page further off is drawn only into tile memory left over', () => {
+    const tileBytes = 512 * 512 * 4
+    // Room for the page on screen and one neighbour: not for a page further off as well.
+    const tight = pagesScene(
+      new TiledSceneController({ tileCacheBudget: () => 12 * tileBytes }),
+      KEPT_AHEAD_PAGES + 1
+    )
+    const roomy = pagesScene()
+    const spare = (scene: typeof tight, pageId: string) =>
+      scene.controller.ahead.draw(scene.renderer, scene.graph, pageId, OPENING, 1000, true)
+    try {
+      roomy.settle()
+      expect(spare(roomy, roomy.others[2].pageId)).toBe(true)
+      expect(roomy.visit(roomy.others[2].pageId)).toEqual({ covered: true, rendered: 0 })
+
+      tight.settle()
+      const [neighbour, ...further] = tight.others
+      tight.drawAhead(neighbour.pageId)
+      for (const { pageId } of further) expect(spare(tight, pageId)).toBe(true)
+      // None of those was drawn, and none took the neighbour's place among the pages kept.
+      expect(tight.visit(neighbour.pageId)).toEqual({ covered: true, rendered: 0 })
+      tight.settle()
+      expect(tight.visit(further[0].pageId).rendered).toBeGreaterThan(0)
+    } finally {
+      tight.dispose()
+      roomy.dispose()
     }
   })
 })

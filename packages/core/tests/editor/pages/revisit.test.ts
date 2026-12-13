@@ -18,7 +18,7 @@ import {
 import { registerReaderRecovery } from '#core/kiwi/fig/session/document-state'
 import { openReaderSession } from '#core/kiwi/fig/session/reader'
 
-function drawingRenderer(): SkiaRenderer {
+function drawingRenderer(draw: SkiaRenderer['tiledScene']['ahead']['draw'] = () => true) {
   return asDouble<SkiaRenderer>({
     fontsLoaded: true,
     measureTextNode: () => ({ width: 10, height: 10 }),
@@ -33,7 +33,7 @@ function drawingRenderer(): SkiaRenderer {
     tiledScene: asDouble<SkiaRenderer['tiledScene']>({
       invalidateNode: () => undefined,
       invalidateStructure: () => undefined,
-      ahead: asDouble<SkiaRenderer['tiledScene']['ahead']>({ draw: () => true })
+      ahead: asDouble<SkiaRenderer['tiledScene']['ahead']>({ draw })
     })
   })
 }
@@ -139,6 +139,38 @@ test('pages read ahead from a file are shown at their first visit without prepar
     }
   } finally {
     dispose()
+  }
+})
+
+test('idle time draws the pages around the one shown, the nearest first and the next before the previous', async () => {
+  const asked: Array<[string, boolean]> = []
+  const renderer = drawingRenderer((_renderer, _graph, pageId, _view, _budgetMs, spareOnly) => {
+    asked.push([pageId, spareOnly === true])
+    return true
+  })
+  const editor = createEditor({ loadFont: async () => null, preparePagesAhead: true })
+  editor.setCanvasKit(asDouble<CanvasKit>({}), renderer)
+  const pages = [editor.state.currentPageId]
+  for (const name of ['Second', 'Third', 'Fourth', 'Fifth'])
+    pages.push(editor.graph.addPage(name).id)
+  for (const page of pages) editor.graph.createNode('FRAME', page, { width: 100, height: 50 })
+  const [first, second, third, fourth, fifth] = pages
+  try {
+    await editor.switchPage(third)
+    // The canvas that draws the scene holds the tiles drawn ahead.
+    Object.assign(renderer, { tracksSceneSettlement: true, pageId: third })
+    while (editor.isPreparingAhead()) await Bun.sleep(20)
+
+    // The two neighbours are always drawn; those further off only into tile memory left over.
+    // The last slice, with every page prepared, asks for them all.
+    expect(asked.slice(-4)).toEqual([
+      [fourth, false],
+      [second, false],
+      [fifth, true],
+      [first, true]
+    ])
+  } finally {
+    editor.dispose()
   }
 })
 
