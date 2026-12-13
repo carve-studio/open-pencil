@@ -6,6 +6,7 @@ import { rendererNow } from '#core/canvas/renderer/clock'
 import { navigating } from '#core/canvas/renderer/navigation'
 import type { SkiaRenderer } from '#core/canvas/renderer/skia'
 
+import { TilesAhead } from './ahead'
 import {
   TileImageCache,
   viewportTileBytes,
@@ -119,6 +120,7 @@ export class TiledSceneController {
   private readonly scheduler: TileScheduler
   private readonly costs = new TileCostModel()
   private readonly content: TilePageContent
+  readonly ahead: TilesAhead
 
   constructor(options: TiledSceneControllerOptions = {}) {
     this.now = options.now ?? rendererNow
@@ -129,6 +131,7 @@ export class TiledSceneController {
       maximumJobsPerFrame: MAXIMUM_TILE_JOBS_PER_FRAME
     })
     this.content = new TilePageContent(this.now, this.pictureCache, this.tileCache)
+    this.ahead = new TilesAhead(this.content, this.tileCache, this.surfacePool, this.now)
   }
 
   invalidateNode(nodeId: string, graph?: SceneGraph): void {
@@ -580,10 +583,7 @@ export class TiledSceneController {
     this.startRecordingPass()
   }
 
-  /**
-   * Measures what each layer drew in what a frame with the view drawn has left of its budget;
-   * true while layers remain for later frames.
-   */
+  /** Measures what each layer drew once the view is drawn; true while layers remain. */
   private measureLayers(graph: SceneGraph, began: number, covered: boolean, pending: boolean) {
     const spent = () => this.now() - began >= TILE_FRAME_BUDGET_MS
     if (covered && !pending && !this.navigationActive)

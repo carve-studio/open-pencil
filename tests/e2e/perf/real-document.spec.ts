@@ -42,58 +42,65 @@ test('switching between the pages of a real document', async ({ page }) => {
     : null
   // OPENPENCIL_PERF_PROFILE_PASS=cold profiles the first visits instead of the heavy-page turns.
   const profileCold = process.env.OPENPENCIL_PERF_PROFILE_PASS === 'cold'
-  const result = await page.evaluate(async (profileCold) => {
-    const found = window.openPencil?.getStore?.()
-    if (!found) throw new Error('OpenPencil store not initialized')
-    const store = found
-    const renderer = store.canvasRenderers.find((each) => each.tracksSceneSettlement)
-    if (!renderer) throw new Error('OpenPencil scene renderer not initialized')
-    const frame = () => new Promise<number>(requestAnimationFrame)
-    const idle = () =>
-      !renderer.tiledScenePending &&
-      !renderer.tiledSceneBackgroundPending &&
-      !renderer.tiledScene.hasPendingWork()
-    async function settle() {
-      await frame()
-      for (let count = 0; count < 600; count++) {
+  // OPENPENCIL_PERF_REST=1 rests on each page, as a reader does, until nothing is done ahead.
+  const rests = ahead && Boolean(process.env.OPENPENCIL_PERF_REST)
+  const result = await page.evaluate(
+    async ({ profileCold, rests }) => {
+      const found = window.openPencil?.getStore?.()
+      if (!found) throw new Error('OpenPencil store not initialized')
+      const store = found
+      const renderer = store.canvasRenderers.find((each) => each.tracksSceneSettlement)
+      if (!renderer) throw new Error('OpenPencil scene renderer not initialized')
+      const frame = () => new Promise<number>(requestAnimationFrame)
+      const idle = () =>
+        !renderer.tiledScenePending &&
+        !renderer.tiledSceneBackgroundPending &&
+        !renderer.tiledScene.hasPendingWork()
+      async function settle() {
         await frame()
-        if (idle()) break
+        for (let count = 0; count < 600; count++) {
+          await frame()
+          if (idle()) break
+        }
       }
-    }
-    async function timeSwitch(id: string) {
-      const startedAt = performance.now()
-      const phases: string[] = []
-      await store.switchPage(id, { onProgress: (progress) => phases.push(progress.phase) })
-      const switchMs = performance.now() - startedAt
-      await frame()
-      const frameMs = performance.now() - startedAt
-      await settle()
-      return { startedAt, switchMs, frameMs, settledMs: performance.now() - startedAt, phases }
-    }
-    const ids = store.graph.getPages().map((each) => each.id)
-    const passes: Array<Array<Awaited<ReturnType<typeof timeSwitch>>>> = []
-    let profiledFrom = 0
-    for (let pass = 0; pass < 3; pass++) {
-      const timings = []
-      if (pass === 0) profiledFrom = performance.now()
-      if (pass === 0 && profileCold) console.profile('cold')
-      for (const id of ids) timings.push(await timeSwitch(id))
-      if (pass === 0 && profileCold) console.profileEnd('cold')
-      passes.push(timings)
-    }
-    // The three pages that took longest to show first, visited in turn as a reader would.
-    const heavy = ids
-      .map((id, index) => ({ id, ms: passes[0][index].switchMs }))
-      .toSorted((a, b) => b.ms - a.ms)
-      .slice(0, 3)
-    for (const { id } of heavy) await timeSwitch(id)
-    const trio = []
-    if (!profileCold) console.profile('trio')
-    for (let round = 0; round < 5; round++)
-      for (const { id } of heavy) trio.push(await timeSwitch(id))
-    if (!profileCold) console.profileEnd('trio')
-    return { passes, trio, layers: store.graph.nodes.size, profiledFrom }
-  }, profileCold)
+      async function timeSwitch(id: string) {
+        const startedAt = performance.now()
+        const phases: string[] = []
+        await store.switchPage(id, { onProgress: (progress) => phases.push(progress.phase) })
+        const switchMs = performance.now() - startedAt
+        await frame()
+        const frameMs = performance.now() - startedAt
+        await settle()
+        const settledMs = performance.now() - startedAt
+        if (rests) while (store.isPreparingAhead()) await frame()
+        return { startedAt, switchMs, frameMs, settledMs, phases }
+      }
+      const ids = store.graph.getPages().map((each) => each.id)
+      const passes: Array<Array<Awaited<ReturnType<typeof timeSwitch>>>> = []
+      let profiledFrom = 0
+      for (let pass = 0; pass < 3; pass++) {
+        const timings = []
+        if (pass === 0) profiledFrom = performance.now()
+        if (pass === 0 && profileCold) console.profile('cold')
+        for (const id of ids) timings.push(await timeSwitch(id))
+        if (pass === 0 && profileCold) console.profileEnd('cold')
+        passes.push(timings)
+      }
+      // The three pages that took longest to show first, visited in turn as a reader would.
+      const heavy = ids
+        .map((id, index) => ({ id, ms: passes[0][index].switchMs }))
+        .toSorted((a, b) => b.ms - a.ms)
+        .slice(0, 3)
+      for (const { id } of heavy) await timeSwitch(id)
+      const trio = []
+      if (!profileCold) console.profile('trio')
+      for (let round = 0; round < 5; round++)
+        for (const { id } of heavy) trio.push(await timeSwitch(id))
+      if (!profileCold) console.profileEnd('trio')
+      return { passes, trio, layers: store.graph.nodes.size, profiledFrom }
+    },
+    { profileCold, rests }
+  )
   if (profile && profiling) {
     const { writeFile } = await import('node:fs/promises')
     await writeFile(profiling, JSON.stringify(await profile))

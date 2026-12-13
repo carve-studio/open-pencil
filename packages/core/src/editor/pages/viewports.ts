@@ -49,6 +49,11 @@ export function createPageViewportStore(ctx: EditorContext) {
     return fitViewport(bounds, size, withChrome(FIT_INSETS, ctx.getViewportChrome()))
   }
 
+  /** The view `pageId` would open with now; none while the canvas has no size to fit it into. */
+  function openingViewport(pageId: string): ViewportTransform | null {
+    return pageViewports.get(pageId) ?? (isMeasured() ? firstVisitViewport(pageId) : null)
+  }
+
   function restorePageViewport(pageId: string) {
     ctx.state.pageColor = getPageColor(ctx.graph.getNode(pageId))
     const viewport = pageViewports.get(pageId) ?? firstVisitViewport(pageId)
@@ -67,5 +72,11 @@ export function createPageViewportStore(ctx: EditorContext) {
     unfitted.clear()
   }
 
-  return { saveCurrentPageViewport, restorePageViewport, deletePageViewport, clearPageViewports }
+  return {
+    saveCurrentPageViewport,
+    openingViewport,
+    restorePageViewport,
+    deletePageViewport,
+    clearPageViewports
+  }
 }

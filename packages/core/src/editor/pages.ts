@@ -2,6 +2,7 @@ import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { instanceMainComponent, keepUsedMainComponents } from '@open-pencil/scene-graph/instances'
 import type { Color } from '@open-pencil/scene-graph/primitives'
 
+import type { SkiaRenderer } from '#core/canvas/renderer/skia'
 import {
   getPageColor,
   setDefaultPageBackground,
@@ -60,6 +61,8 @@ const PREPARE_AHEAD_REST_MS = 300
  * page's size is known only once it is read, so the last page prepared can pass this.
  */
 const PREPARE_AHEAD_MAX_LAYERS = 100_000
+/** How long one slice of drawing a page ahead may hold the main thread. */
+const DRAW_AHEAD_SLICE_MS = 8
 /** What preparing a page needs drawn once it is laid out, such as its shaders' frames. */
 interface PageDrawing {
   drawPageShaderFrames(
@@ -264,17 +267,20 @@ export function createPageActions(
   const preparedAhead = new Set<string>()
   let aheadTimer: ReturnType<typeof setTimeout> | null = null
   let preparingAhead = false
+  /** Pages are prepared ahead from the first page shown until the editor goes. */
+  let ahead: 'waiting' | 'on' | 'off' = options?.preparePagesAhead ? 'waiting' : 'off'
 
   function stopPreparingAhead() {
+    ahead = 'off'
     if (aheadTimer) clearTimeout(aheadTimer)
     aheadTimer = null
   }
 
   /** Prepares the nearest page not prepared yet once the editor has rested, then the next. */
   function prepareAheadSoon() {
-    stopPreparingAhead()
-    if (options?.preparePagesAhead)
-      aheadTimer = setTimeout(() => void prepareNextAhead(), PREPARE_AHEAD_REST_MS)
+    if (aheadTimer) clearTimeout(aheadTimer)
+    aheadTimer =
+      ahead === 'on' ? setTimeout(() => void prepareNextAhead(), PREPARE_AHEAD_REST_MS) : null
   }
 
   /** Whether the user is moving the view, dragging a layer, or typing: a layout would stall it. */
@@ -309,11 +315,45 @@ export function createPageActions(
       .at(0)?.each
   }
 
+  /**
+   * Draws a slice of the tiles the pages after and before the one shown will open with, once
+   * they are prepared, the next page first: the two a reader is likeliest to turn to. True
+   * while tiles remain to draw.
+   */
+  function drawNeighboursAhead(): boolean {
+    const pages = ctx.graph.getPages()
+    const shown = pages.findIndex((page) => page.id === ctx.state.currentPageId)
+    // The canvas that draws the scene holds the tiles; one that draws overlays has none.
+    const renderer: SkiaRenderer | undefined = Array.from(ctx.getRenderers()).find(
+      (each) => each.tracksSceneSettlement && each.pageId === ctx.state.currentPageId
+    )
+    if (shown === -1 || !renderer) return false
+    for (const page of [pages.at(shown + 1), shown > 0 ? pages[shown - 1] : undefined]) {
+      const viewport = page && isPrepared(page.id) && pageViewportStore.openingViewport(page.id)
+      if (!viewport) continue
+      const view = { ...viewport, pageColor: getPageColor(page) }
+      const drawn = renderer.tiledScene.ahead.draw(
+        renderer,
+        ctx.graph,
+        page.id,
+        view,
+        DRAW_AHEAD_SLICE_MS
+      )
+      if (!drawn) return true
+    }
+    return false
+  }
+
   async function prepareNextAhead(): Promise<void> {
     aheadTimer = null
     if (userIsBusy()) return prepareAheadSoon()
     // Text is sized by a canvas, so pages wait for one.
     if (!ctx.getRenderer()) return
+    // The next slice follows at once; a render or an edit meanwhile starts the rest again.
+    if (drawNeighboursAhead()) {
+      aheadTimer = setTimeout(() => void prepareNextAhead(), 0)
+      return
+    }
     // Reading a page, or loading a face for it, undoes the preparation of every page before it.
     // So the pages are all read with their fonts first, and laid out once none is left to read.
     const unread =
@@ -344,13 +384,14 @@ export function createPageActions(
     else prepareAheadSoon()
   }
 
-  ctx.onEditorEvent('page:shown', prepareAheadSoon)
-  // An edit or a repaint while the editor rests starts the rest again.
-  const restAgain = () => {
-    if (aheadTimer) prepareAheadSoon()
-  }
-  ctx.onEditorEvent('render:requested', restAgain)
-  ctx.onEditorEvent('repaint:requested', restAgain)
+  ctx.onEditorEvent('page:shown', () => {
+    if (ahead === 'waiting') ahead = 'on'
+    prepareAheadSoon()
+  })
+  // An edit or a repaint starts the rest again, also once nothing was left to do: it may have
+  // dropped the tiles of a page drawn ahead, as an image that finished decoding does.
+  ctx.onEditorEvent('render:requested', prepareAheadSoon)
+  ctx.onEditorEvent('repaint:requested', prepareAheadSoon)
   ctx.onEditorEvent('graph:replaced', () => {
     readAhead.clear()
     preparedAhead.clear()

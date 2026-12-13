@@ -20,6 +20,8 @@ import {
 
 /** How many pages left behind keep their index and tiles, to show again at once on return. */
 const KEPT_PAGES = 4
+/** How many pages drawn ahead and not visited yet are kept beside them. */
+const KEPT_AHEAD_PAGES = 2
 
 interface ContentResets {
   pageSwitched: () => void
@@ -45,6 +47,13 @@ export class TilePageContent {
    * change to a layer one of them holds drops it with its tiles, as it is not there to apply.
    */
   private readonly kept = new Map<string, RenderChunkIndex>()
+  /** The page whose tiles are being drawn ahead of its visit, kept once they are all drawn. */
+  private ahead: { page: string; index: RenderChunkIndex } | null = null
+  /**
+   * The kept pages that were drawn ahead and not visited since, oldest first. They keep to a
+   * limit of their own, so drawing ahead takes no page left behind out of reach.
+   */
+  private readonly keptAhead = new Set<string>()
 
   constructor(
     private readonly now: () => number,
@@ -165,7 +174,7 @@ export class TilePageContent {
       this.applyPendingInvalidations(graph, contentGeneration)
     }
     if (this.chunkIndex && this.page !== pageId) {
-      this.leavePage()
+      this.leavePage(pageId)
       resets.pageSwitched()
     }
     // Without an index nothing can be shown, so a page that arrives mid-gesture builds its index
@@ -176,10 +185,45 @@ export class TilePageContent {
     }
   }
 
+  /**
+   * The index to draw `pageId` from ahead of its visit: the one kept for it, or one built for
+   * it now, which replaces the one built for another page with the tiles drawn from that.
+   */
+  indexAhead(graph: SceneGraph, pageId: string): RenderChunkIndex {
+    const kept = this.kept.get(pageId)
+    if (kept) return kept
+    if (this.ahead?.page !== pageId) {
+      if (this.ahead) this.forget(this.ahead.page, this.ahead.index)
+      this.ahead = { page: pageId, index: RenderChunkIndex.build(graph, pageId).index }
+    }
+    return this.ahead.index
+  }
+
+  /** Keeps the page drawn ahead, its tiles drawn, as a page left behind is kept. */
+  keepAhead(pageId: string): void {
+    if (this.ahead?.page !== pageId) return
+    this.kept.set(pageId, this.ahead.index)
+    this.ahead = null
+    this.keptAhead.add(pageId)
+    for (const oldest of this.keptAhead) {
+      if (this.keptAhead.size <= KEPT_AHEAD_PAGES) break
+      this.forgetPage(oldest)
+    }
+  }
+
+  /** Drops what is kept of `pageId`, a page not on screen: its index and its tiles. */
+  forgetPage(pageId: string): void {
+    const index = this.kept.get(pageId) ?? (this.ahead?.page === pageId ? this.ahead.index : null)
+    if (index) this.forget(pageId, index)
+  }
+
   /** Drops the index, the kept pages, and every recorded change. */
   reset(): void {
+    this.ahead?.index.dispose()
+    this.ahead = null
     for (const index of this.kept.values()) index.dispose()
     this.kept.clear()
+    this.keptAhead.clear()
     this.chunkIndex?.dispose()
     this.chunkIndex = null
     this.page = null
@@ -191,9 +235,9 @@ export class TilePageContent {
 
   /**
    * Keeps the page being left, with its tiles, unless changes recorded for it never reached its
-   * index; the least recently left page past the limit goes.
+   * index; the least recently left page past the limit goes, but not the page shown next.
    */
-  private leavePage(): void {
+  private leavePage(next: string | null): void {
     const index = this.chunkIndex
     const page = this.page
     this.chunkIndex = null
@@ -207,17 +251,26 @@ export class TilePageContent {
     }
     this.pendingInvalidations = []
     this.pendingStructure = []
+    const spared = (kept: string) => kept === next || this.keptAhead.has(kept)
+    let left = Array.from(this.kept.keys()).filter((kept) => !spared(kept)).length
     for (const [oldest, oldestIndex] of this.kept) {
-      if (this.kept.size <= KEPT_PAGES) break
+      if (left <= KEPT_PAGES) break
+      if (spared(oldest)) continue
       this.forget(oldest, oldestIndex)
+      left--
     }
   }
 
-  /** Shows a kept page again: its index as it was, its tiles current but the outdated ones. */
+  /**
+   * Shows a kept page again: its index as it was, its tiles current but the outdated ones. A
+   * page still being drawn ahead is shown the same way, with the tiles drawn so far.
+   */
   private returnTo(pageId: string, contentGeneration: number): boolean {
-    const index = this.kept.get(pageId)
+    const index = this.kept.get(pageId) ?? (this.ahead?.page === pageId ? this.ahead.index : null)
     if (!index) return false
     this.kept.delete(pageId)
+    this.keptAhead.delete(pageId)
+    if (this.ahead?.page === pageId) this.ahead = null
     this.chunkIndex = index
     this.page = pageId
     this.contentGeneration = contentGeneration
@@ -226,7 +279,10 @@ export class TilePageContent {
   }
 
   private forgetKeptPagesHolding(nodeId: string): void {
-    for (const [page, index] of this.kept) {
+    const pages = this.ahead
+      ? [...this.kept, [this.ahead.page, this.ahead.index] as const]
+      : this.kept
+    for (const [page, index] of pages) {
       if (page === nodeId || index.getChunksDependingOnNode(nodeId).length > 0) {
         this.forget(page, index)
       }
@@ -234,7 +290,9 @@ export class TilePageContent {
   }
 
   private forget(page: string, index: RenderChunkIndex): void {
+    if (this.ahead?.index === index) this.ahead = null
     this.kept.delete(page)
+    this.keptAhead.delete(page)
     index.dispose()
     this.tileCache.dropPage(page)
   }

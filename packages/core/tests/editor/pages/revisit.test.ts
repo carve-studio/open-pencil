@@ -32,7 +32,8 @@ function drawingRenderer(): SkiaRenderer {
     forgetNode: () => undefined,
     tiledScene: asDouble<SkiaRenderer['tiledScene']>({
       invalidateNode: () => undefined,
-      invalidateStructure: () => undefined
+      invalidateStructure: () => undefined,
+      ahead: asDouble<SkiaRenderer['tiledScene']['ahead']>({ draw: () => true })
     })
   })
 }
