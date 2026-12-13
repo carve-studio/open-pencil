@@ -91,6 +91,11 @@ const PRIORITY_ORDER: Record<TileJobPriority, number> = {
   overscan: 2
 }
 
+/** Whether `job` draws what the viewport shows, not the tiles around it. */
+export function isVisibleJob(job: TileJob): boolean {
+  return job.priority !== 'overscan'
+}
+
 export class TileScheduler {
   private navigationGeneration = 0
   private contentGeneration = 0

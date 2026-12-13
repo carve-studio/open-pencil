@@ -27,7 +27,7 @@ import {
   tileJobResult,
   type TileRecordingProgress
 } from './render'
-import { TileScheduler, type TileJob } from './scheduler'
+import { isVisibleJob, TileScheduler, type TileJob } from './scheduler'
 import { awaitsRedraw, type ReadyPageTiles } from './snapshot'
 import {
   addBackgroundStages,
@@ -39,6 +39,8 @@ import { TileSurfacePool } from './surface-pool'
 import { emitTileCoverageComplete, emitTileFrameTrace } from './telemetry'
 
 const TILE_FRAME_BUDGET_MS = 8
+/** Tile work per frame until a page first covers the view: none of it is on screen to keep smooth. */
+const FIRST_COVER_BUDGET_MS = 32
 /** Tile work per frame while the viewport moves, leaving the rest to input and presentation. */
 const NAVIGATION_TILE_BUDGET_MS = 2
 /** The one tile a moving frame may still afford past its budget; dearer tiles wait for idle. */
@@ -52,10 +54,6 @@ const TILE_OVERSCAN = 1
  * rebuilt once the content has been still for this long.
  */
 const BACKGROUND_QUIET_MS = 300
-
-function isVisibleJob(job: TileJob): boolean {
-  return job.priority !== 'overscan'
-}
 
 export interface TiledSceneControllerOptions {
   /** The clock the scheduler's deadline and the tile cost model share. */
@@ -239,7 +237,7 @@ export class TiledSceneController {
     this.scheduler.enqueue(plan.jobs)
     const metrics = this.scheduler.runFrame(
       (job, remainingMs) => this.executeJob(renderer, graph, index, job, remainingMs),
-      this.navigationActive ? NAVIGATION_TILE_BUDGET_MS : TILE_FRAME_BUDGET_MS,
+      this.frameBudget(),
       this.firstJobLimit()
     )
     metrics.cancelledJobs += this.cancelledJobs
@@ -410,6 +408,11 @@ export class TiledSceneController {
       pageSwitched: () => this.resetView(),
       tooManyStructureChanges: () => this.invalidate()
     })
+  }
+
+  private frameBudget(): number {
+    if (this.navigationActive) return NAVIGATION_TILE_BUDGET_MS
+    return this.committedLevel === null ? FIRST_COVER_BUDGET_MS : TILE_FRAME_BUDGET_MS
   }
 
   /**

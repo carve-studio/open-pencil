@@ -227,6 +227,34 @@ describe('tile scheduling', () => {
     }
   })
 
+  test('a page first shown gets more tile work in a frame than a change to a page on screen', () => {
+    const { graph, surface, renderer } = createGridScene(ck)
+    // Every reading of the clock takes 4 ms, so a frame's length is the readings it took.
+    let time = 0
+    const controller = new TiledSceneController({ now: () => (time += 4) })
+    const frame = (contentGeneration: number) => {
+      const startedAt = time
+      const canvas = surface.getCanvas()
+      const { covered } = controller.renderFrame(renderer, canvas, graph, contentGeneration, 0)
+      return { covered, ms: time - startedAt }
+    }
+    try {
+      const first = frame(1)
+      expect(first.covered).toBe(false)
+      for (let count = 0; count < 60 && !frame(1).covered; count++);
+
+      // Covered, the page is on screen, and a change to all of it draws under the usual budget.
+      for (const node of graph.getChildren(renderer.pageId ?? '')) {
+        graph.updateNode(node.id, { x: node.x + 1 })
+        controller.invalidateNode(node.id, graph)
+      }
+      expect(frame(2).ms).toBeLessThan(first.ms)
+    } finally {
+      controller.destroy()
+      renderer.destroy()
+    }
+  })
+
   test('counts areas no level covers, and pans over them a tile a frame, presented as it lands', () => {
     const { graph, surface, renderer } = createGridScene(ck)
     let time = 0
