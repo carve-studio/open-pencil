@@ -22,6 +22,7 @@ import { documentSurfaceFor, presentDocumentSurface } from './document-surface'
 import { navigating } from './navigation'
 import { drawChromePass, drawLabelPass, drawOverlayPass } from './overlay-pass'
 import { recordPicture } from './picture'
+import { invalidatePagePictures } from './state'
 import { hasTransientPreviews, renderPageWithPreviews } from './transient-previews'
 import { computeContentBounds } from './visual-bounds'
 
@@ -93,16 +94,15 @@ function showsPixelGrid(profile: EditorProfile, state: EditorState): boolean {
 
 /**
  * Lets go of decoded images and recorded pictures when the canvas starts drawing another document,
- * or another page of one shown with image previews.
+ * or another page of one shown with image previews. Another page leaves the tiles of the pages
+ * shown before, which are drawn already, so going back to one shows it at once.
  */
 function syncImageMemory(r: SkiaRenderer, state: EditorState, graph: SceneGraph): void {
   const previewMode = r.images.previews.enabled && needsImagePreviews(graph)
-  if (
-    r.images.memoryGraph !== graph ||
-    r.viewportImageRendering !== previewMode ||
-    (previewMode && r.images.memoryPage !== state.currentPageId)
-  ) {
-    r.invalidateAllPictures()
+  const sameDocument = r.images.memoryGraph === graph && r.viewportImageRendering === previewMode
+  if (!sameDocument || (previewMode && r.images.memoryPage !== state.currentPageId)) {
+    if (sameDocument) invalidatePagePictures(r)
+    else r.invalidateAllPictures()
     r.images.cache.clear()
     // Previews of another document hold its encoded images, which a document without
     // previews would otherwise keep alive.

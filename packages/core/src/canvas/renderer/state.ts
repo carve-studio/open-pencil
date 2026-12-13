@@ -64,10 +64,18 @@ export function clearNodePictures(r: Pick<SkiaRenderer, 'nodePictures'>): void {
 }
 
 export function invalidateAllPictures(r: SkiaRenderer): void {
+  r.tiledScene.invalidateStructure()
+  invalidatePagePictures(r)
+}
+
+/**
+ * Drops what was recorded to draw the page on screen, as when another page is shown. The tiles
+ * of the pages shown before stay: they are drawn already and hold none of it.
+ */
+export function invalidatePagePictures(r: SkiaRenderer): void {
   r.textPreparationCache.clear()
   r.textFonts.readiness.clear()
   invalidateScenePicture(r)
-  r.tiledScene.invalidateStructure()
   clearNodePictures(r)
   r.renderedBounds.clear()
   clearPatternTiles(r)
