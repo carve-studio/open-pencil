@@ -20,9 +20,11 @@ function currentTextBasis(): TextBasis {
  */
 export function createPageLayouts(ctx: Pick<EditorContext, 'graph' | 'onEditorEvent'>) {
   const laidOut = new Map<string, TextBasis>()
+  let edits = 0
 
   function changed(nodeId: string | null | undefined) {
     if (!nodeId || ctx.graph.isApplyingLayout) return
+    edits++
     const pageId = ctx.graph.pageOf(nodeId)
     if (pageId) laidOut.delete(pageId)
   }
@@ -38,7 +40,10 @@ export function createPageLayouts(ctx: Pick<EditorContext, 'graph' | 'onEditorEv
     changed(parentId)
     changed(previousParentId)
   })
-  ctx.onEditorEvent('graph:replaced', () => laidOut.clear())
+  ctx.onEditorEvent('graph:replaced', () => {
+    edits++
+    laidOut.clear()
+  })
 
   /** Whether `pageId` is laid out as its layers, fonts and text measurer are now. */
   function isCurrent(pageId: string): boolean {
@@ -52,5 +57,13 @@ export function createPageLayouts(ctx: Pick<EditorContext, 'graph' | 'onEditorEv
     laidOut.set(pageId, currentTextBasis())
   }
 
-  return { isCurrent, record }
+  /**
+   * Advances with every change to a layer anywhere in the document, other than by layout, so
+   * what was read from other pages, as the component sets a page uses, can be kept until then.
+   */
+  function editCount(): number {
+    return edits
+  }
+
+  return { isCurrent, record, editCount }
 }

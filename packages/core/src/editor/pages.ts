@@ -118,6 +118,8 @@ export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
   let pageSwitchGeneration = 0
   // Off-screen preparations per document, shared by concurrent callers and kept once they
   // succeed. Later edits lay out their own scope, as they do on the page on screen.
+  /** The document's edit count when each page was last prepared whole, its sets included. */
+  const preparedAt = new Map<string, number>()
   const offscreenPreparations = new WeakMap<SceneGraph, Map<string, Promise<boolean>>>()
 
   function populationWorker() {
@@ -178,18 +180,16 @@ export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
     }
   }
 
-  async function preparePage(
-    pageId: string,
-    options: PreparePageOptions = {}
-  ): Promise<PreparedPage | null> {
-    const page = ctx.graph.getNode(pageId)
-    if (page?.type !== 'CANVAS') return null
-    const generation = ++pageSwitchGeneration
-    throwIfAborted(options.signal)
-
+  /** Reads `page`, loads its fonts and lays it out; false when another switch overtook it. */
+  async function layOutPage(
+    page: SceneNode,
+    generation: number,
+    options: PreparePageOptions
+  ): Promise<boolean> {
+    const pageId = page.id
     options.onProgress?.({ phase: 'populating-page', detail: page.name })
     const populated = await populatePage(pageId, generation, options.signal)
-    if (populated === null || generation !== pageSwitchGeneration) return null
+    if (populated === null || generation !== pageSwitchGeneration) return false
     // Switching a variant, in the panel or in preview, needs the rest of its set laid out with
     // its fonts. Reading the page brought each set it uses in whole; those on other pages are
     // laid out here, without the rest of their pages.
@@ -199,7 +199,7 @@ export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
     if (sets.length > 0 || !pageLayouts.isCurrent(pageId)) {
       await resolveFonts([pageId, ...sets], page.name, options)
       throwIfAborted(options.signal)
-      if (generation !== pageSwitchGeneration) return null
+      if (generation !== pageSwitchGeneration) return false
     }
     if (sets.length > 0)
       ctx.graph.applyDerivedLayoutDuring(() => {
@@ -212,7 +212,27 @@ export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
       pageLayouts.record(pageId)
     }
     throwIfAborted(options.signal)
-    if (generation !== pageSwitchGeneration) return null
+    if (generation !== pageSwitchGeneration) return false
+    preparedAt.set(pageId, pageLayouts.editCount())
+    return true
+  }
+
+  async function preparePage(
+    pageId: string,
+    options: PreparePageOptions = {}
+  ): Promise<PreparedPage | null> {
+    const page = ctx.graph.getNode(pageId)
+    if (page?.type !== 'CANVAS') return null
+    const generation = ++pageSwitchGeneration
+    throwIfAborted(options.signal)
+
+    // A page shown before, with no layer changed anywhere since, is laid out with its fonts, and
+    // so are the sets it uses: nothing is read or walked again, and no progress is reported.
+    const ready =
+      !isReaderPagePending(ctx.graph, pageId) &&
+      preparedAt.get(pageId) === pageLayouts.editCount() &&
+      pageLayouts.isCurrent(pageId)
+    if (!ready && !(await layOutPage(page, generation, options))) return null
     // Frames are drawn at the size layout gives each layer.
     await drawing?.drawPageShaderFrames(pageId, options)
     throwIfAborted(options.signal)

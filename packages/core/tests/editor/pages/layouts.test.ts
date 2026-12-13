@@ -68,6 +68,21 @@ describe('a page laid out before', () => {
     editor.dispose()
   })
 
+  test("counts an edit anywhere in the document, but not layout's own writes", () => {
+    const { editor, card, otherCard, layouts } = laidOutFirstPage()
+    const before = layouts.editCount()
+
+    editor.graph.withLayoutMutations(() => editor.graph.updateNode(card.id, { height: 60 }))
+    expect(layouts.editCount()).toBe(before)
+
+    editor.graph.updateNode(otherCard.id, { width: 140 })
+    expect(layouts.editCount()).toBe(before + 1)
+
+    editor.replaceGraph(new SceneGraph())
+    expect(layouts.editCount()).toBeGreaterThan(before + 1)
+    editor.dispose()
+  })
+
   test('was never laid out until recorded', () => {
     const { editor, layouts } = laidOutFirstPage()
     const third = editor.graph.addPage('Third').id
