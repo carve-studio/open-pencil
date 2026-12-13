@@ -48,25 +48,25 @@ describe('background tile stages', () => {
     try {
       sized.renderFrame(renderer, surface.getCanvas(), graph, 1, 0)
       // 1280 × 800 at DPR 1 is 3 × 2 tiles plus one each way; five viewports of those stay
-      // under the 128 MB floor, which a DPR 2 viewport twice as large passes.
-      expect(sized.tileCacheBytes()).toBe(128 * 1024 * 1024)
+      // under the 500 MB floor, which a DPR 2 viewport of 2880 × 1800 passes.
+      expect(sized.tileCacheBytes()).toBe(500 * 1024 * 1024)
       renderer.dpr = 2
-      renderer.viewportWidth = 2560
-      renderer.viewportHeight = 1600
+      renderer.viewportWidth = 2880
+      renderer.viewportHeight = 1800
       sized.renderFrame(renderer, surface.getCanvas(), graph, 1, 0)
-      expect(sized.tileCacheBytes()).toBe(11 * 8 * tileBytes * 5)
+      expect(sized.tileCacheBytes()).toBe(13 * 9 * tileBytes * 5)
 
       // A device that reports 4 GB lends the tiles a sixteenth of it.
       sized.setMemory({ deviceBytes: 4 * 1024 ** 3 })
       expect(sized.tileCacheBytes()).toBe(256 * 1024 * 1024)
       // A hidden canvas keeps one viewport of tiles, to show again, until it is back.
       sized.setMemory({ deviceBytes: 4 * 1024 ** 3, hidden: true })
-      expect(sized.tileCacheBytes()).toBe(11 * 8 * tileBytes)
+      expect(sized.tileCacheBytes()).toBe(13 * 9 * tileBytes)
       sized.setMemory({ deviceBytes: 4 * 1024 ** 3 })
       expect(sized.tileCacheBytes()).toBe(256 * 1024 * 1024)
       // However little the device has, the visible tiles fit, or the view would never finish.
       sized.setMemory({ deviceBytes: 512 * 1024 ** 2 })
-      expect(sized.tileCacheBytes()).toBe(11 * 8 * tileBytes)
+      expect(sized.tileCacheBytes()).toBe(13 * 9 * tileBytes)
     } finally {
       sized.destroy()
     }

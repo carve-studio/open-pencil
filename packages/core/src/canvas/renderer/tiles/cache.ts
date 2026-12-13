@@ -28,7 +28,11 @@ export interface CachedTile {
   outdated?: boolean
 }
 
-const DEFAULT_MAX_TILE_BYTES = 128 * 1024 * 1024
+/**
+ * What the tiles may hold where the viewport asks for less: room for the pages left behind and
+ * those drawn ahead, beside the page on screen. A device that reports less memory gets its share.
+ */
+const DEFAULT_MAX_TILE_BYTES = 500 * 1024 * 1024
 const MAXIMUM_TILE_CACHE_BYTES = 768 * 1024 * 1024
 const TILE_BYTES = TILE_DEVICE_SIZE * TILE_DEVICE_SIZE * 4
 /**
