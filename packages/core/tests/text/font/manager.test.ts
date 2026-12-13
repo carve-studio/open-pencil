@@ -443,6 +443,21 @@ test('a weight drawn from a face’s variable file draws from the face’s subse
   expect(manager.shardData(family, 'SemiBold')).toEqual([greek])
 })
 
+test('a face’s subset is registered as it loads, so the first text drawn from it changes no font', async () => {
+  const manager = offlineManager()
+  manager.attachProvider({} as CanvasKit, countingProvider().provider)
+  const family = 'Fonts Test Shard Registered'
+  const latin = await Bun.file(join(FIXTURES, 'fonts', 'InterVariable-Latin.ttf')).arrayBuffer()
+  const greek = await Bun.file(join(FIXTURES, 'fonts', 'InterRegular-Faces.ttf')).arrayBuffer()
+  await manager.markLoaded(family, 'Regular', latin)
+  await manager.addFaceShard(family, 'Regular', greek)
+  const loaded = manager.generation()
+
+  expect(manager.renderShardFamilies(family, 'Regular')).toHaveLength(1)
+  // A new generation has every page laid out and drawn again.
+  expect(manager.generation()).toBe(loaded)
+})
+
 test('keeps the file it has when the same font is read or downloaded again', async () => {
   const manager = offlineManager()
   const family = 'Fonts Test Same File'

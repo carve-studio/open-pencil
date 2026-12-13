@@ -1178,6 +1178,10 @@ export class FontManager {
     supplemental.push(buffer)
     this.supplementalFamilyData.set(key, supplemental)
     this.registerFontInCanvasKit(family, buffer)
+    // Text falls back to the file under a name of its own (`renderShardFamilies`). Registered
+    // here, with the load, it does not change the fonts in the middle of the first drawing that
+    // asks for it, which would have every page laid out and drawn again.
+    this.fileFamily(family, buffer)
     if (!pageDrawsByName(source)) this.registerFontInBrowser(family, style, buffer)
     return buffer
   }
