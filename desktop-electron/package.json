@@ -1,0 +1,13 @@
+{
+  "name": "open-pencil-electron",
+  "private": true,
+  "version": "0.18.0",
+  "description": "OpenPencil in a Chromium shell for macOS",
+  "main": "main.mjs",
+  "scripts": {
+    "bundle": "node bundle.mjs"
+  },
+  "devDependencies": {
+    "electron": "45.7.0"
+  }
+}
