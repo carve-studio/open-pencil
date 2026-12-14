@@ -93,7 +93,7 @@ pub fn run() {
         agents::path::augment_process_path();
     }
 
-    let mut builder = tauri::Builder::default();
+    let mut builder = tauri::Builder::default().runtime(chromium());
 
     if capabilities.self_update {
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
@@ -101,9 +101,8 @@ pub fn run() {
 
     #[cfg(feature = "native-test")]
     {
-        builder = builder
-            .manage(system::opener::OpenedExternalUrls::default())
-            .plugin(tauri_plugin_wdio_webdriver::init());
+        // The WebDriver plugin has no Tauri 3 release; tests attach through `OPENPENCIL_DEBUGGING_PORT`.
+        builder = builder.manage(system::opener::OpenedExternalUrls::default());
     }
 
     #[cfg(all(
@@ -370,4 +369,28 @@ pub fn run() {
             tauri::RunEvent::Exit => _app.state::<host::HostProcesses>().stop_all(_app, false),
             _ => {}
         });
+}
+
+/// Chromium as the app's webview. It keeps drawing behind other windows, as the window's
+/// `backgroundThrottling: disabled` asks of WebKit and CEF does not read. `OPENPENCIL_DEBUGGING_PORT`
+/// opens the Chrome debugging protocol on that local port, for tests and measurements.
+fn chromium() -> tauri_runtime_cef::Cef {
+    let mut cef = tauri_runtime_cef::Cef::default();
+    for switch in [
+        "--disable-background-timer-throttling",
+        "--disable-renderer-backgrounding",
+        "--disable-backgrounding-occluded-windows",
+    ] {
+        cef = cef.command_line_arg(switch, None::<String>);
+    }
+    let port = std::env::var("OPENPENCIL_DEBUGGING_PORT")
+        .ok()
+        .and_then(|port| port.parse().ok());
+    if let Some(port) = port {
+        cef = cef.remote_debugging(tauri_runtime_cef::RemoteDebugging::Port {
+            port,
+            allowed_origins: vec![],
+        });
+    }
+    cef
 }

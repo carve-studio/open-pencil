@@ -243,7 +243,7 @@
     "@open-pencil/sketch": "workspace:*",
     "@open-pencil/std": "workspace:*",
     "@open-pencil/taffy": "workspace:*",
-    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/api": "3.0.0-alpha.4",
     "@valibot/to-json-schema": "^1.8.0",
     "@xmldom/xmldom": "^0.9.12",
     "acorn": "^8.18.0",

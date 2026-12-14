@@ -89,7 +89,7 @@
     "fs:allow-seek",
     "fs:allow-read",
     {
-      "identifier": "fs:allow-read-text-file",
+      "identifier": "fs:allow-read-file",
       "allow": [{ "path": "$HOME/.pi/agent/settings.json" }]
     },
     {
@@ -142,7 +142,6 @@
         { "path": "$HOME/.openpencil/mcp-*.json" }
       ]
     },
-    "fs:allow-watch",
-    "fs:allow-unwatch"
+    "fs:allow-watch"
   ]
 }

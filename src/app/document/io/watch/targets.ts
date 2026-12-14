@@ -13,19 +13,19 @@ export async function watchTauriFile(
   getLastWriteTime: () => number,
   reloadFromDisk: () => void
 ) {
-  const unwatch = await tauriWatch(
+  const watcher = await tauriWatch(
     filePath,
     (event) => {
-      if (typeof event.type !== 'object' || !('modify' in event.type)) return
+      if (event.type !== 'modify') return
       // macOS rewrites a file's metadata, such as its last-used date, when it is opened; only a
       // change to its contents means the document on screen is out of date.
-      if (event.type.modify.kind === 'metadata') return
+      if (event.kind === 'metadata') return
       if (Date.now() - getLastWriteTime() < TAURI_RECENT_WRITE_MS) return
       reloadFromDisk()
     },
     { delayMs: TAURI_WATCH_DELAY_MS }
   )
-  return () => unwatch()
+  return () => void watcher.close()
 }
 
 export async function watchBrowserFile(
