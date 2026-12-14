@@ -1,6 +1,6 @@
 import { shallowReactive } from 'vue'
 
-import { createEditor, LayerThumbnails } from '@open-pencil/core'
+import { createEditor, isDrawingShownPage, LayerThumbnails } from '@open-pencil/core'
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io'
 import { SceneGraph } from '@open-pencil/scene-graph'
 import { createDeferred } from '@open-pencil/std/async'
@@ -85,7 +85,9 @@ function buildEditorStore(initialGraph?: SceneGraph) {
   )
   editor.onEditorEvent('graph:replaced', syncDocumentColorSpace)
   const recentPages = createRecentPages(editor)
-  const layerThumbnails = new LayerThumbnails(editor)
+  const layerThumbnails = new LayerThumbnails(editor, {
+    isDrawingScene: () => isDrawingShownPage(editor.canvasRenderers)
+  })
 
   const preparationEvents = createEditorPreparationEvents()
   const preparationLifecycle = new Map<

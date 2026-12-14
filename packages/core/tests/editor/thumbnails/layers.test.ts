@@ -23,8 +23,10 @@ afterAll(() => renderer.destroy())
 
 let editor: Editor
 let thumbnails: LayerThumbnails
+let drawingScene = false
 
 afterEach(() => {
+  drawingScene = false
   thumbnails.dispose()
   editor.dispose()
 })
@@ -81,7 +83,8 @@ function setUp() {
     budgetMs: Infinity,
     delay: scheduler.delay,
     frame: scheduler.frame,
-    now: scheduler.now
+    now: scheduler.now,
+    isDrawingScene: () => drawingScene
   })
   const pageId = editor.state.currentPageId
   const frame = editor.graph.createNode('FRAME', pageId, { width: 200, height: 100 })
@@ -142,7 +145,7 @@ describe('layer thumbnails', () => {
     expect(drawn).toHaveLength(2)
   })
 
-  test('keep an edited layer waiting for edits to pause while a new layer is drawn', () => {
+  test('keep a new layer waiting for its page to show, as an edited one waits for edits to pause', () => {
     const { scheduler, frame, inner, other } = setUp()
     const edited = heard(frame)
     scheduler.advance()
@@ -150,10 +153,22 @@ describe('layer thumbnails', () => {
     editor.graph.updateNode(inner.id, { x: 40 })
     const added = heard(other)
     scheduler.advance(10)
-    expect([edited.drawn.length, added.drawn.length]).toEqual([1, 1])
+    expect([edited.drawn.length, added.drawn.length]).toEqual([1, 0])
 
     scheduler.advance(200)
-    expect(edited.drawn).toHaveLength(2)
+    expect([edited.drawn.length, added.drawn.length]).toEqual([2, 1])
+  })
+
+  test('wait while the canvas draws the page', () => {
+    const { scheduler, frame } = setUp()
+    drawingScene = true
+    const { drawn } = heard(frame)
+    scheduler.advance()
+    expect(drawn).toHaveLength(0)
+
+    drawingScene = false
+    scheduler.advance()
+    expect(drawn).toHaveLength(1)
   })
 
   test('flushing before there is a renderer keeps the thumbnails waiting for one', () => {

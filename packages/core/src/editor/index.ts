@@ -56,6 +56,7 @@ export {
 } from './state/view'
 export { createDefaultEditorState, createEditor } from './create'
 export {
+  isDrawingShownPage,
   LayerThumbnails,
   type LayerThumbnail,
   type LayerThumbnailHost,

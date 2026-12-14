@@ -49,6 +49,17 @@ export interface LayerThumbnailOptions {
   frame?: (callback: () => void) => () => void
   /** The time in milliseconds, which `delay` keeps to. `performance.now` by default. */
   now?: () => number
+  /** Whether the canvas still has the shown page to draw, which thumbnails wait out. Never by default. */
+  isDrawingScene?: () => boolean
+}
+
+/** Whether a canvas among `renderers` still has tiles of the page it shows to draw. */
+export function isDrawingShownPage(renderers: readonly SkiaRenderer[]): boolean {
+  return renderers.some(
+    (renderer) =>
+      renderer.tracksSceneSettlement &&
+      (renderer.tiledScenePending || renderer.tiledScene.hasPendingWork())
+  )
 }
 
 const DEFAULT_SETTLE_MS = 150
@@ -123,6 +134,7 @@ export class LayerThumbnails {
   private readonly delay: NonNullable<LayerThumbnailOptions['delay']>
   private readonly frame: NonNullable<LayerThumbnailOptions['frame']>
   private readonly now: () => number
+  private readonly isDrawingScene: () => boolean
   private readonly stops: Array<() => void>
   private cancelDelay: (() => void) | null = null
   /** When the delay set runs. */
@@ -138,6 +150,7 @@ export class LayerThumbnails {
     this.delay = options.delay ?? delayWithTimeout
     this.frame = options.frame ?? nextFrame
     this.now = options.now ?? (() => performance.now())
+    this.isDrawingScene = options.isDrawingScene ?? (() => false)
     this.idle = new ResourceCache({
       maxWeight: options.maxIdleBytes ?? DEFAULT_MAX_IDLE_BYTES,
       weight: (thumbnail) => thumbnail?.pixels.data.byteLength ?? 0,
@@ -194,7 +207,9 @@ export class LayerThumbnails {
         this.idle.delete(key)
       }
       this.index(key, request.nodeId)
-      if (entry.stale) this.queue(key, 0)
+      // A layer first asked for waits as an edited one does: asked for as its page is switched
+      // to, it would be drawn in the frame that shows the page, and hold that frame back.
+      if (entry.stale) this.queue(key, this.settleMs)
     }
     entry.listeners.add(listener)
     if (entry.thumbnail !== undefined) listener(entry.thumbnail)
@@ -350,8 +365,9 @@ export class LayerThumbnails {
   private drawSlice(): void {
     this.cancelFrame = null
     if (this.due.size + this.waiting.size === 0) return
-    // An edit in progress, or a canvas not yet up, is waited out.
-    if (this.host.isInteractiveEditing() || !this.host.renderer) {
+    // An edit in progress, a canvas not yet up, or a page still being drawn is waited out: a
+    // thumbnail draws its whole layer, and drawn in the same frames it holds the page back.
+    if (this.host.isInteractiveEditing() || !this.host.renderer || this.isDrawingScene()) {
       this.drawAfter(this.settleMs)
       return
     }
