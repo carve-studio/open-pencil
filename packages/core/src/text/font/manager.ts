@@ -104,6 +104,8 @@ export class FontManager {
   private fontProviders = new Set<TypefaceFontProvider>()
   private providerCanvasKits = new WeakMap<TypefaceFontProvider, CanvasKit>()
   private registrationGeneration = 0
+  /** The family each registration added, in order; null where a provider was attached. */
+  private registeredFamilies: (string | null)[] = []
   private providerRegistrations = new WeakMap<TypefaceFontProvider, Map<string, Set<ArrayBuffer>>>()
   private downloadedFontCache: DownloadedFontCache | null = null
   private fallbackUserAgent: string | undefined
@@ -173,6 +175,7 @@ export class FontManager {
     this.fontProvider = provider
     this.providerRegistrations.set(provider, new Map())
     this.registrationGeneration++
+    this.registeredFamilies.push(null)
     for (const [cacheKey, data] of this.loadedFamilies) {
       const separator = cacheKey.indexOf('|')
       const family = cacheKey.slice(0, separator)
@@ -206,6 +209,19 @@ export class FontManager {
 
   generation(): number {
     return this.registrationGeneration
+  }
+
+  /**
+   * The families that got a face since `generation`, or null when a provider was attached since
+   * and every face was registered anew.
+   */
+  familiesRegisteredSince(generation: number): ReadonlySet<string> | null {
+    const families = new Set<string>()
+    for (const family of this.registeredFamilies.slice(generation)) {
+      if (family === null) return null
+      families.add(family)
+    }
+    return families
   }
 
   /**
@@ -1264,6 +1280,7 @@ export class FontManager {
       registrations.set(family, familyRegistrations)
       this.providerRegistrations.set(provider, registrations)
       this.registrationGeneration++
+      this.registeredFamilies.push(family)
       return true
     } catch {
       return false

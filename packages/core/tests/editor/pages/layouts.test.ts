@@ -13,6 +13,7 @@ import {
   measureTextForLayout,
   setTextMeasurer
 } from '#core/layout/text/measurement'
+import { fontManager } from '#core/text/font/manager'
 
 const initialMeasurer = getTextMeasurer()
 afterEach(() => setTextMeasurer(initialMeasurer))
@@ -56,6 +57,27 @@ describe('a page laid out before', () => {
     setTextMeasurer(() => ({ width: 10, height: 10 }))
 
     expect(layouts.isCurrent(first)).toBe(false)
+    editor.dispose()
+  })
+
+  test('stays laid out when a face arrives that its text was not waiting for', async () => {
+    const provider = fontManager.acquireProvider(
+      Object.assign(asDouble<CanvasKit>({}), {
+        TypefaceFontProvider: {
+          Make: () => ({ registerFont: () => undefined, delete: () => undefined })
+        }
+      })
+    )
+    const { editor, first, card, layouts } = laidOutFirstPage()
+    editor.graph.createNode('TEXT', card.id, { text: 'Title', fontFamily: 'Page Family' })
+    layouts.record(first)
+
+    await fontManager.markLoaded('Other Family', 'Regular', new Uint8Array(16).fill(1).buffer)
+    expect(layouts.isCurrent(first)).toBe(true)
+
+    await fontManager.markLoaded('Page Family', 'Regular', new Uint8Array(16).fill(2).buffer)
+    expect(layouts.isCurrent(first)).toBe(false)
+    fontManager.releaseProvider(provider)
     editor.dispose()
   })
 
