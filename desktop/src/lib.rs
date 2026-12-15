@@ -374,6 +374,9 @@ pub fn run() {
 /// Chromium as the app's webview. It keeps drawing behind other windows, as the window's
 /// `backgroundThrottling: disabled` asks of WebKit and CEF does not read. `OPENPENCIL_DEBUGGING_PORT`
 /// opens the Chrome debugging protocol on that local port, for tests and measurements.
+/// `OPENPENCIL_SYSTEM_KEYCHAIN=0` keeps Chromium's cookie key out of the macOS keychain, for builds
+/// without a signing certificate: macOS asks for the keychain password at every new version of
+/// those and the window stays blank until it is answered. Cookies are then not protected on disk.
 fn chromium() -> tauri_runtime_cef::Cef {
     let mut cef = tauri_runtime_cef::Cef::default();
     for switch in [
@@ -382,6 +385,9 @@ fn chromium() -> tauri_runtime_cef::Cef {
         "--disable-backgrounding-occluded-windows",
     ] {
         cef = cef.command_line_arg(switch, None::<String>);
+    }
+    if std::env::var("OPENPENCIL_SYSTEM_KEYCHAIN").is_ok_and(|value| value == "0") {
+        cef = cef.secret_storage(tauri_runtime_cef::SecretStorage::Mock);
     }
     let port = std::env::var("OPENPENCIL_DEBUGGING_PORT")
         .ok()
