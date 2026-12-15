@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  <a href="https://www.producthunt.com/posts/openpencil-2"><img src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1335159&theme=dark" alt="OpenPencil on Product Hunt" width="200" height="43"></a>
+  <a href="https://www.producthunt.com/posts/openpencil-2"><img src="https://api.producthunt.com/widgets/embed-image/v1/top-post-badge.svg?post_id=1335159&theme=dark&period=daily" alt="OpenPencil - #4 Product of the Day on Product Hunt" width="250" height="54"></a>
 </p>
 
 <p align="center">
@@ -159,7 +159,7 @@ Every command supports `--json`. See the [CLI reference](https://openpencil.dev/
 
 ### Built-in chat
 
-Press <kbd>⌘</kbd><kbd>J</kbd> (<kbd>Ctrl</kbd><kbd>J</kbd> on Windows and Linux) to open the AI assistant. It has 100+ tools that can create shapes, set fills and strokes, manage auto-layout, work with components and variables, run boolean operations, analyze design tokens, and export assets. Bring your own API key for OpenRouter, Anthropic, OpenAI, Google AI, DeepSeek, Z.ai, MiniMax, or compatible endpoints. No backend, no account.
+Press <kbd>⌘</kbd><kbd>J</kbd> (<kbd>Ctrl</kbd><kbd>J</kbd> on Windows and Linux) to open the AI assistant. It has 100+ tools that can create shapes, set fills and strokes, manage auto-layout, work with components and variables, run boolean operations, analyze design tokens, and export assets. Bring your own API key for OpenRouter, Anthropic, OpenAI, Google AI, DeepSeek, Z.ai, MiniMax, OpenCode Go, or compatible endpoints. No backend, no account.
 
 Not every provider works in the browser, and not every model streams tool calls correctly. See [BYOK provider & model compatibility](https://openpencil.dev/programmable/byok-provider-compatibility) for measured results — contributions welcome.
 

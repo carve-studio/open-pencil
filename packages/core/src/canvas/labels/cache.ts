@@ -37,7 +37,8 @@ interface Viewport {
 }
 
 const LABEL_TYPES = new Set(['COMPONENT', 'COMPONENT_SET'])
-const COMPONENT_LABEL_PARENT_TYPES = new Set(['CANVAS', 'SECTION', 'COMPONENT_SET'])
+/** Variants inside a component set go unnamed on the canvas, as in Figma; only the set is named. */
+const COMPONENT_LABEL_PARENT_TYPES = new Set(['CANVAS', 'SECTION'])
 
 function isInViewport(absX: number, absY: number, w: number, h: number, vp: Viewport): boolean {
   return absX + w >= vp.x && absY + h >= vp.y && absX <= vp.x + vp.w && absY <= vp.y + vp.h
@@ -71,6 +72,7 @@ const KEPT_PAGES = 4
 
 /** The labels of one page, as its layers were at `version`. */
 interface PageLabels {
+  graph: SceneGraph
   sections: CachedSection[]
   components: CachedComponent[]
   frames: CachedFrame[]
@@ -99,9 +101,14 @@ export class LabelCache {
   ): void {
     let page = this.pages.get(pageId)
     this.pages.delete(pageId)
-    if (page?.version !== version || page.positionPreviewVersion !== positionPreviewVersion) {
+    if (
+      page?.graph !== graph ||
+      page.version !== version ||
+      page.positionPreviewVersion !== positionPreviewVersion
+    ) {
       this.rebuild(graph, pageId)
       page = {
+        graph,
         sections: this.sections,
         components: this.components,
         frames: this.frames,
