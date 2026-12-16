@@ -71,10 +71,6 @@
       ]
     },
     {
-      "identifier": "fs:allow-read-file",
-      "allow": [{ "path": "$APPLOCALDATA/cache/**" }]
-    },
-    {
       "identifier": "fs:allow-read-dir",
       "allow": [{ "path": "$APPLOCALDATA/cache" }, { "path": "$APPLOCALDATA/cache/**" }]
     },

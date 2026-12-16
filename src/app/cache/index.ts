@@ -1,4 +1,5 @@
-import { BaseDirectory, readFile, mkdir, writeFile, remove, rename } from '@tauri-apps/plugin-fs'
+import { invoke } from '@tauri-apps/api/core'
+import { BaseDirectory, mkdir, writeFile, remove, rename } from '@tauri-apps/plugin-fs'
 import { dirname } from 'pathe'
 import * as v from 'valibot'
 
@@ -43,6 +44,11 @@ async function writeCacheFile(key: string, data: Uint8Array): Promise<void> {
   }
 }
 
+/** Through the app's own command: the fs plugin takes tens of milliseconds a call on macOS. */
+function readCacheFile(key: string): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>('read_cache_file', { path: cachePath(key) })
+}
+
 function storageKey(key: string) {
   return `${STORAGE_PREFIX}${key}`
 }
@@ -58,9 +64,7 @@ function removeStorageEntriesWithPrefix(prefix: string): void {
 export async function readCacheText(key: string): Promise<string | null> {
   if (isTauri()) {
     try {
-      return textDecoder.decode(
-        await readFile(cachePath(key), { baseDir: BaseDirectory.AppLocalData })
-      )
+      return textDecoder.decode(await readCacheFile(key))
     } catch {
       return null
     }
@@ -98,8 +102,7 @@ export async function readCacheBytes(key: string): Promise<ArrayBuffer | null> {
   if (!isTauri()) return null
 
   try {
-    const data = await readFile(cachePath(key), { baseDir: BaseDirectory.AppLocalData })
-    return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)
+    return await readCacheFile(key)
   } catch {
     return null
   }

@@ -2,6 +2,8 @@ import { afterEach, describe, expect, test } from 'bun:test'
 
 import * as v from 'valibot'
 
+import { clearTauriMocks, mockTauriIPC } from '#tests/helpers/tauri/mocks'
+
 function installLocalStorage() {
   const data = new Map<string, string>()
   const storage = {
@@ -71,5 +73,24 @@ describe('app cache', () => {
     await expect(readCacheText('openrouter/models')).resolves.toBeNull()
     await expect(readCacheText('openrouter/other')).resolves.toBeNull()
     await expect(readCacheText('fonts/manifest')).resolves.toBe('fonts')
+  })
+
+  test("reads the desktop cache through the app's own command", async () => {
+    const { readCacheBytes, readCacheText } = await import('@/app/cache')
+    const path = 'cache/v1/font-cache/v2/a%3Ab'
+    await mockTauriIPC((cmd, args) => {
+      expect(cmd).toBe('read_cache_file')
+      if ((args as { path: string }).path !== path) throw new Error('missing')
+      return new TextEncoder().encode('font').buffer
+    })
+
+    try {
+      await expect(readCacheText('font-cache/v2/a:b')).resolves.toBe('font')
+      expect((await readCacheBytes('font-cache/v2/a:b'))?.byteLength).toBe(4)
+      await expect(readCacheText('gone')).resolves.toBeNull()
+      await expect(readCacheBytes('gone')).resolves.toBeNull()
+    } finally {
+      await clearTauriMocks()
+    }
   })
 })

@@ -34,8 +34,9 @@ export interface MockAppLocalDataOptions {
 }
 
 /**
- * AppLocalData held in memory behind the plugin-fs commands the app cache uses: files by path,
- * folders implied by them. Seed it with `files`; the returned map is the live store.
+ * AppLocalData held in memory behind the plugin-fs commands and `read_cache_file`, which the app
+ * cache uses: files by path, folders implied by them. Seed it with `files`; the returned map is
+ * the live store.
  */
 export async function mockAppLocalData(
   files: Record<string, Uint8Array> = {},
@@ -73,7 +74,7 @@ export async function mockAppLocalData(
       stored.delete(oldPath)
       return null
     },
-    read_file: (args) => [...file(pathOf(args)).data],
+    read_cache_file: (args) => new Uint8Array(file(pathOf(args)).data).buffer,
     remove: (args) => {
       const path = pathOf(args)
       if (path === unremovable) throw new Error(`resource busy: ${path}`)
