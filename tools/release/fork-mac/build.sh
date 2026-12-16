@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds the unofficial "OpenPencil Fast" DMG for Apple silicon and its checksum into
 # target/fork-release. The app is signed ad hoc, so macOS asks for approval on first launch.
+# Pass a build number to tell builds of one version apart: "build.sh 2" names it 0.19.0-beta.1.2.
 # Publish with a tag that does not start with "v": those start the upstream release workflow.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
@@ -8,7 +9,7 @@ cd "$(dirname "$0")/../../.."
 
 here=tools/release/fork-mac
 name="OpenPencil Fast"
-version=$(bun -p 'require("./package.json").version')
+version=$(bun -p 'require("./package.json").version')${1:+.$1}
 app="${CARGO_TARGET_DIR:-target}/release/bundle/macos/$name.app"
 out=target/fork-release
 dmg="OpenPencil-Fast-$version-arm64.dmg"
