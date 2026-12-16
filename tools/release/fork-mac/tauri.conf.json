@@ -1,0 +1,11 @@
+{
+  "productName": "OpenPencil Fast",
+  "identifier": "net.dannote.open-pencil.fast",
+  "build": { "beforeBuildCommand": "" },
+  "bundle": {
+    "active": true,
+    "targets": ["app"],
+    "createUpdaterArtifacts": false,
+    "macOS": { "signingIdentity": "-" }
+  }
+}

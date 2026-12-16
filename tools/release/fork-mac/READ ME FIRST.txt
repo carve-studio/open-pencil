@@ -1,0 +1,14 @@
+OpenPencil Fast (Apple silicon Macs, macOS 13 or later)
+
+1. Drag "OpenPencil Fast" onto "Applications".
+2. Open it from Applications. macOS says it could not verify the app. Click "Done", not "Move to Trash".
+3. Open System Settings > Privacy & Security, scroll down to the message about
+   "OpenPencil Fast", and click "Open Anyway". Confirm with your password.
+4. This is needed only once.
+
+If there is no "Open Anyway" button, run this in Terminal:
+
+xattr -dr com.apple.quarantine "/Applications/OpenPencil Fast.app"
+
+This is an unofficial test build. It does not update itself.
+Keep a copy of important design files.
