@@ -124,10 +124,10 @@ describe('Tauri export and watch actions', () => {
       () => 0,
       () => calls.push('reload')
     )
-    watcher.onEvent?.({ type: { modify: { kind: 'data' } } })
+    watcher.onEvent?.({ type: 'modify', kind: 'data', mode: 'any' })
     expect(calls).toEqual(['reload'])
     // macOS updates a file's last-used date when it is opened, which changes nothing on screen.
-    watcher.onEvent?.({ type: { modify: { kind: 'metadata', mode: 'extended' } } })
+    watcher.onEvent?.({ type: 'modify', kind: 'metadata', mode: 'extended' })
     expect(calls).toEqual(['reload'])
 
     await clearTauriMocks()
@@ -147,7 +147,7 @@ describe('Tauri export and watch actions', () => {
       () => Date.now(),
       () => calls.push('reload')
     )
-    watcher.onEvent?.({ type: { modify: { kind: 'data' } } })
+    watcher.onEvent?.({ type: 'modify', kind: 'data', mode: 'any' })
     expect(calls).toEqual([])
 
     unwatch()
